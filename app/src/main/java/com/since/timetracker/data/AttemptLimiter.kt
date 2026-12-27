@@ -18,9 +18,9 @@ object AttemptPolicy {
     fun waitText(millis: Long): String {
         val seconds = (millis + 999) / 1000
         return if (seconds < 60) {
-            DateMath.plural(seconds.toInt(), "second")
+            DateMath.plural(seconds.toInt(), TimeUnitName.SECOND)
         } else {
-            DateMath.plural(((seconds + 59) / 60).toInt(), "minute")
+            DateMath.plural(((seconds + 59) / 60).toInt(), TimeUnitName.MINUTE)
         }
     }
 }

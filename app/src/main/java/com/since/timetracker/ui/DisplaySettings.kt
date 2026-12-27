@@ -25,6 +25,7 @@ import com.since.timetracker.data.DateMath
 import com.since.timetracker.data.DisplayConfig
 import com.since.timetracker.data.LockCounter
 import com.since.timetracker.data.Moment
+import com.since.timetracker.data.tr
 import com.since.timetracker.ui.theme.SinceTheme
 import java.util.Locale
 
@@ -35,30 +36,34 @@ internal fun DisplayPanes(
     display: DisplayConfig,
     sample: Moment,
     hideDetails: Boolean,
-    onChange: (DisplayConfig) -> Unit
+    onChange: (DisplayConfig) -> Unit,
+    footnote: String? = null
 ) {
     val c = SinceTheme.colors
-    SincePane(title = "What the lock screen shows") {
+    if (footnote != null) {
+        Text(footnote, color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp))
+    }
+    SincePane(title = tr("What the lock screen shows")) {
         LockPreview(display, sample, hideDetails)
         Spacer(Modifier.height(8.dp))
         SinceSwitchRow(
-            title = "Emoji",
+            title = tr("Emoji"),
             checked = display.lockIcon,
             onCheckedChange = { onChange(display.copy(lockIcon = it)) }
         )
         SinceSwitchRow(
-            title = "Title",
+            title = tr("Title"),
             checked = display.lockTitle,
             onCheckedChange = { onChange(display.copy(lockTitle = it)) }
         )
         SinceSwitchRow(
-            title = "Date",
-            subtitle = "Adds a line, so the widget may need more height",
+            title = tr("Date"),
+            subtitle = tr("Adds a line, so the widget may need more height"),
             checked = display.lockDate,
             onCheckedChange = { onChange(display.copy(lockDate = it)) }
         )
         Spacer(Modifier.height(8.dp))
-        Text("Counter", color = c.muted, fontSize = 12.sp)
+        Text(tr("Counter"), color = c.muted, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -75,12 +80,12 @@ internal fun DisplayPanes(
         if (hideDetails) HiddenNote()
     }
 
-    SincePane(title = "What reminders show") {
+    SincePane(title = tr("What reminders show")) {
         val message = sample.notif.resolvedMessage(
             display.subject(sample),
             maxOf(1, DateMath.calc(sample.date).totalDays)
         )
-        val text = display.alertText(sample, message, "You have a reminder")
+        val text = display.alertText(sample, message, tr("You have a reminder"))
         PreviewBox {
             Text(
                 text = if (hideDetails) "Since" else text.title,
@@ -90,24 +95,24 @@ internal fun DisplayPanes(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val body = if (hideDetails) "You have a reminder" else text.body
+            val body = if (hideDetails) tr("You have a reminder") else text.body
             if (body.isNotEmpty()) Text(body, color = c.text, fontSize = 13.sp, lineHeight = 18.sp)
         }
         Spacer(Modifier.height(8.dp))
         SinceSwitchRow(
-            title = "Emoji",
+            title = tr("Emoji"),
             checked = display.alertIcon,
             onCheckedChange = { onChange(display.copy(alertIcon = it)) }
         )
         SinceSwitchRow(
-            title = "Title",
-            subtitle = "A message you wrote yourself is shown as written",
+            title = tr("Title"),
+            subtitle = tr("A message you wrote yourself is shown as written"),
             checked = display.alertTitle,
             onCheckedChange = { onChange(display.copy(alertTitle = it)) }
         )
         SinceSwitchRow(
-            title = "Message",
-            subtitle = "The day count or your own message",
+            title = tr("Message"),
+            subtitle = tr("The day count or your own message"),
             checked = display.alertMessage,
             onCheckedChange = { onChange(display.copy(alertMessage = it)) }
         )
@@ -119,7 +124,7 @@ internal fun DisplayPanes(
 private fun HiddenNote() {
     Spacer(Modifier.height(8.dp))
     Text(
-        text = "Hide details in notifications is on, so titles, dates and messages stay hidden.",
+        text = tr("Hide details in notifications is on, so titles, dates and messages stay hidden."),
         color = SinceTheme.colors.muted,
         fontSize = 12.sp
     )
@@ -168,5 +173,5 @@ private fun PreviewBox(content: @Composable () -> Unit) {
 
 private fun clockText(millis: Long): String {
     val seconds = millis / 1000
-    return "%d:%02d:%02d".format(Locale.US, seconds / 3600, seconds / 60 % 60, seconds % 60)
+    return "%d:%02d:%02d".format(Locale.getDefault(), seconds / 3600, seconds / 60 % 60, seconds % 60)
 }

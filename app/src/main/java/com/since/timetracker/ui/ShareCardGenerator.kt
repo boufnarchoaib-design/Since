@@ -17,6 +17,8 @@ import android.text.TextPaint
 import androidx.core.content.FileProvider
 import com.since.timetracker.data.DateMath
 import com.since.timetracker.data.Moment
+import com.since.timetracker.data.isArabic
+import com.since.timetracker.data.tr
 import java.io.File
 import java.io.FileOutputStream
 
@@ -170,11 +172,11 @@ object ShareCardGenerator {
         val unitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = mutedColor
             textSize = 28f
-            letterSpacing = 0.22f
+            letterSpacing = if (isArabic) 0f else 0.22f
             textAlign = Paint.Align.CENTER
         }
         canvas.drawText(
-            if (diff.future) "DAYS UNTIL" else "DAYS SINCE",
+            if (diff.future) tr("DAYS UNTIL") else tr("DAYS SINCE"),
             WIDTH / 2f,
             heroY + 56f,
             unitPaint
@@ -186,11 +188,11 @@ object ShareCardGenerator {
         val totalRowW = WIDTH - 200f
         val pillW = (totalRowW - gap * 3) / 4f
         val stats = listOf(
-            DateMath.formatNumber(diff.years) to "YEARS",
-            DateMath.formatNumber(diff.months) to "MONTHS",
-            DateMath.formatNumber(diff.weeks) to "WEEKS",
-            DateMath.formatNumber(diff.days) to "DAYS"
-        )
+            DateMath.formatNumber(diff.years) to tr("YEARS"),
+            DateMath.formatNumber(diff.months) to tr("MONTHS"),
+            DateMath.formatNumber(diff.weeks) to tr("WEEKS"),
+            DateMath.formatNumber(diff.days) to tr("DAYS")
+        ).let { if (isArabic) it.reversed() else it }
         val statNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = textColor
             textSize = 44f
@@ -199,7 +201,7 @@ object ShareCardGenerator {
         val statLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = mutedColor
             textSize = 20f
-            letterSpacing = 0.12f
+            letterSpacing = if (isArabic) 0f else 0.12f
             textAlign = Paint.Align.CENTER
         }
         stats.forEachIndexed { idx, (value, label) ->
@@ -218,7 +220,7 @@ object ShareCardGenerator {
             textAlign = Paint.Align.CENTER
         }
         val origLine = DateMath.formatDate(moment.date) +
-            if (moment.category.isNotBlank()) "  ·  ${moment.category}" else ""
+            if (moment.category.isNotBlank()) "  ·  ${tr(moment.category)}" else ""
         canvas.drawText(origLine, WIDTH / 2f, HEIGHT - 230f, datePaint)
 
         // Subtle Since. brand mark

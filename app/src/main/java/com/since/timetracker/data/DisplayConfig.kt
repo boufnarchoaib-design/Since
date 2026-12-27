@@ -1,13 +1,16 @@
 package com.since.timetracker.data
 
+import org.json.JSONObject
 import java.util.Calendar
 
 /** How the lock screen counts. The keys are stored, so never rename them. */
-enum class LockCounter(val key: String, val label: String) {
+enum class LockCounter(val key: String, private val english: String) {
     DAYS_CLOCK("clock", "Days and clock"),
     DAYS("days", "Days"),
     FULL("full", "Years, months, days"),
-    NONE("none", "No counter")
+    NONE("none", "No counter");
+
+    val label: String get() = tr(english)
 }
 
 /** The texts of one lock screen row. [clock] is null when no running clock should show. */
@@ -40,22 +43,19 @@ data class DisplayConfig(
         val name = nameOf(moment, lockIcon, lockTitle)
         val date = if (lockDate) DateMath.formatDate(moment.date) else ""
         val title = when {
-            hideDetails -> "Saved date"
+            hideDetails -> tr("Saved date")
             name.isNotEmpty() -> name
             date.isNotEmpty() -> date
-            else -> "Saved date"
+            else -> tr("Saved date")
         }
         val count = when {
             lockCounter == LockCounter.NONE -> ""
-            isToday -> "Today"
-            lockCounter == LockCounter.DAYS -> "${DateMath.formatNumber(diff.totalDays)}d"
-            lockCounter == LockCounter.FULL ->
-                listOf(diff.years to "y", diff.months to "m", diff.days to "d")
-                    .filter { it.first > 0 }
-                    .joinToString(" ") { "${it.first}${it.second}" }
+            isToday -> tr("Today")
+            lockCounter == LockCounter.DAYS -> DateMath.shortDays(diff.totalDays)
+            lockCounter == LockCounter.FULL -> DateMath.shortParts(diff)
             // The day before a date only the clock is left
             time.days == 0 -> ""
-            else -> "${DateMath.formatNumber(time.days)}d"
+            else -> DateMath.shortDays(time.days)
         }
         return LockRow(
             title = title,
@@ -63,15 +63,15 @@ data class DisplayConfig(
             count = count,
             label = when {
                 lockCounter == LockCounter.NONE || isToday -> ""
-                diff.future -> "left"
-                else -> "ago"
+                diff.future -> tr("left")
+                else -> tr("ago")
             },
             clock = time.takeIf { lockCounter == LockCounter.DAYS_CLOCK && !isToday }
         )
     }
 
     /** What to call the date inside a message. */
-    fun subject(moment: Moment): String = if (alertTitle) moment.title else "your date"
+    fun subject(moment: Moment): String = if (alertTitle) moment.title else tr("your date")
 
     /** [generic] is used when nothing else is left to show. */
     fun alertText(moment: Moment, message: String, generic: String, celebrate: Boolean = false): AlertText {
@@ -92,4 +92,26 @@ data class DisplayConfig(
 
     private fun nameOf(moment: Moment, icon: Boolean, title: Boolean): String =
         listOfNotNull(moment.icon.takeIf { icon }, moment.title.takeIf { title }).joinToString(" ")
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("lockIcon", lockIcon)
+        .put("lockTitle", lockTitle)
+        .put("lockDate", lockDate)
+        .put("lockCounter", lockCounter.key)
+        .put("alertIcon", alertIcon)
+        .put("alertTitle", alertTitle)
+        .put("alertMessage", alertMessage)
+
+    companion object {
+        fun fromJson(obj: JSONObject): DisplayConfig = DisplayConfig(
+            lockIcon = obj.optBoolean("lockIcon", true),
+            lockTitle = obj.optBoolean("lockTitle", true),
+            lockDate = obj.optBoolean("lockDate", false),
+            lockCounter = LockCounter.entries.firstOrNull { it.key == obj.optString("lockCounter") }
+                ?: LockCounter.DAYS_CLOCK,
+            alertIcon = obj.optBoolean("alertIcon", true),
+            alertTitle = obj.optBoolean("alertTitle", true),
+            alertMessage = obj.optBoolean("alertMessage", true)
+        )
+    }
 }

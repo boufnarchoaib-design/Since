@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.since.timetracker.data.AttemptPolicy
 import com.since.timetracker.data.Secrets
 import com.since.timetracker.data.SecurityQuestions
+import com.since.timetracker.data.tr
 import com.since.timetracker.ui.theme.SinceTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -76,7 +77,7 @@ private fun QuestionPage(title: String, onBack: () -> Unit, content: @Composable
             .padding(top = 14.dp, bottom = 48.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SinceIconButton(label = "←", onClick = onBack)
+            SinceIconButton(label = backArrow, onClick = onBack)
             Spacer(Modifier.width(14.dp))
             Text(title, fontFamily = FontFamily.Serif, fontSize = 24.sp, color = SinceTheme.colors.text)
         }
@@ -91,7 +92,7 @@ private fun AnswerField(value: String, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = { if (it.length <= 80) onChange(it) },
-        placeholder = { Text("Your answer") },
+        placeholder = { Text(tr("Your answer")) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
         shape = RoundedCornerShape(14.dp),
@@ -109,7 +110,7 @@ fun QuestionSetupScreen(
     val c = SinceTheme.colors
     val scope = rememberCoroutineScope()
     val questions = remember {
-        mutableStateListOf<String>().apply { addAll(SecurityQuestions.ALL.keys.take(SecurityQuestions.REQUIRED)) }
+        mutableStateListOf<String>().apply { addAll(SecurityQuestions.IDS.take(SecurityQuestions.REQUIRED)) }
     }
     val answers = remember {
         mutableStateListOf<String>().apply { repeat(SecurityQuestions.REQUIRED) { add("") } }
@@ -118,20 +119,20 @@ fun QuestionSetupScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    QuestionPage(title = "Security questions", onBack = onBack) {
+    QuestionPage(title = tr("Security questions"), onBack = onBack) {
         Text(
-            text = "If you forget your PIN, answering both lets you choose a new one. Pick answers that people who know you couldn\u2019t guess. Capital letters don\u2019t matter.",
+            text = tr("If you forget your PIN, answering both lets you choose a new one. Pick answers that people who know you couldn\u2019t guess. Capital letters don\u2019t matter."),
             color = c.muted,
             fontSize = 14.sp,
             lineHeight = 20.sp
         )
         repeat(SecurityQuestions.REQUIRED) { i ->
             Spacer(Modifier.height(20.dp))
-            Text("Question ${i + 1}", color = c.muted, fontSize = 12.sp)
+            Text(tr("Question {0}", i + 1), color = c.muted, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
             Box {
                 Text(
-                    text = "${SecurityQuestions.ALL[questions[i]]}  \u25BE",
+                    text = "${SecurityQuestions.text(questions[i])}  \u25BE",
                     color = c.text,
                     fontSize = 15.sp,
                     modifier = Modifier
@@ -144,9 +145,9 @@ fun QuestionSetupScreen(
                 )
                 DropdownMenu(expanded = openMenu == i, onDismissRequest = { openMenu = -1 }) {
                     // A question already used by the other slot isn't offered twice
-                    SecurityQuestions.ALL.filterKeys { it == questions[i] || it !in questions }.forEach { (id, text) ->
+                    SecurityQuestions.IDS.filter { it == questions[i] || it !in questions }.forEach { id ->
                         DropdownMenuItem(
-                            text = { Text(text) },
+                            text = { Text(SecurityQuestions.text(id).orEmpty()) },
                             onClick = {
                                 if (questions[i] != id) answers[i] = ""
                                 questions[i] = id
@@ -166,15 +167,15 @@ fun QuestionSetupScreen(
         Text(error.orEmpty(), color = c.danger, fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
         SinceButton(
-            text = if (busy) "Saving\u2026" else "Save",
+            text = if (busy) tr("Saving\u2026") else tr("Save"),
             primary = true,
             onClick = {
                 val clean = answers.map(Secrets::normalizeAnswer)
                 when {
                     busy -> Unit
                     clean.any { it.length < SecurityQuestions.MIN_ANSWER_LENGTH } ->
-                        error = "Answer both questions with at least ${SecurityQuestions.MIN_ANSWER_LENGTH} characters"
-                    clean.distinct().size < clean.size -> error = "Use a different answer for each question"
+                        error = tr("Answer both questions with at least {0} characters", SecurityQuestions.MIN_ANSWER_LENGTH)
+                    clean.distinct().size < clean.size -> error = tr("Use a different answer for each question")
                     else -> {
                         busy = true
                         scope.launch {
@@ -209,11 +210,11 @@ fun PinRecoveryScreen(
     var attempts by remember { mutableIntStateOf(0) }
     val wait = rememberWait(attempts, waitMillis)
 
-    QuestionPage(title = "Reset PIN", onBack = onBack) {
-        Text("Answer both questions to choose a new PIN.", color = c.muted, fontSize = 14.sp)
+    QuestionPage(title = tr("Reset PIN"), onBack = onBack) {
+        Text(tr("Answer both questions to choose a new PIN."), color = c.muted, fontSize = 14.sp)
         questionIds.forEachIndexed { i, id ->
             Spacer(Modifier.height(20.dp))
-            Text(SecurityQuestions.ALL[id] ?: "Question ${i + 1}", color = c.text, fontSize = 15.sp)
+            Text(SecurityQuestions.text(id) ?: tr("Question {0}", i + 1), color = c.text, fontSize = 15.sp)
             Spacer(Modifier.height(8.dp))
             AnswerField(answers[i]) {
                 answers[i] = it
@@ -222,18 +223,18 @@ fun PinRecoveryScreen(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            text = if (wait > 0L) "Too many attempts. Try again in ${AttemptPolicy.waitText(wait)}" else error.orEmpty(),
+            text = if (wait > 0L) tr("Too many attempts. Try again in {0}", AttemptPolicy.waitText(wait)) else error.orEmpty(),
             color = c.danger,
             fontSize = 13.sp
         )
         Spacer(Modifier.height(12.dp))
         SinceButton(
-            text = if (busy) "Checking\u2026" else "Continue",
+            text = if (busy) tr("Checking\u2026") else tr("Continue"),
             primary = wait <= 0L,
             onClick = {
                 if (!busy && wait <= 0L) {
                     if (answers.any { it.isBlank() }) {
-                        error = "Answer both questions"
+                        error = tr("Answer both questions")
                     } else {
                         busy = true
                         scope.launch {
@@ -247,7 +248,7 @@ fun PinRecoveryScreen(
         )
         if (onUseDeviceLock != null) {
             Spacer(Modifier.height(10.dp))
-            SinceButton(text = "Use phone\u2019s screen lock instead", onClick = onUseDeviceLock)
+            SinceButton(text = tr("Use phone\u2019s screen lock instead"), onClick = onUseDeviceLock)
         }
     }
 }

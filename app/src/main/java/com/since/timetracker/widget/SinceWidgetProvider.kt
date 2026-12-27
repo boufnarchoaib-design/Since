@@ -12,6 +12,7 @@ import com.since.timetracker.MainActivity
 import com.since.timetracker.R
 import com.since.timetracker.data.DateMath
 import com.since.timetracker.data.MomentRepository
+import com.since.timetracker.data.tr
 
 class SinceWidgetProvider : AppWidgetProvider() {
 
@@ -117,14 +118,14 @@ class SinceWidgetProvider : AppWidgetProvider() {
             // Hide private pinned titles if app lock + hide details is enabled
             if (lock.enabled && lock.hideNotifDetails) {
                 views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
-                views.setTextViewText(R.id.widget_empty, "🔒 Locked — tap to open Since")
+                views.setTextViewText(R.id.widget_empty, tr("🔒 Locked — tap to open Since"))
                 for (rowId in ROW_IDS) views.setViewVisibility(rowId, View.GONE)
             } else if (pinned.isEmpty()) {
                 views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
                 views.setTextViewText(
                     R.id.widget_empty,
-                    if (allPinned.isEmpty()) "Pin a date in Since to show it here"
-                    else "Your pinned dates are private"
+                    if (allPinned.isEmpty()) tr("Pin a date in Since to show it here")
+                    else tr("Your pinned dates are private")
                 )
                 for (rowId in ROW_IDS) views.setViewVisibility(rowId, View.GONE)
             } else {
@@ -133,11 +134,8 @@ class SinceWidgetProvider : AppWidgetProvider() {
                     if (i < pinned.size) {
                         val m = pinned[i]
                         val diff = DateMath.calc(m.date)
-                        val daysLabel = if (diff.future) {
-                            "${DateMath.formatNumber(diff.totalDays)}d left"
-                        } else {
-                            "${DateMath.formatNumber(diff.totalDays)}d"
-                        }
+                        val shortDays = DateMath.shortDays(diff.totalDays)
+                        val daysLabel = if (diff.future) tr("{0} left", shortDays) else shortDays
                         views.setViewVisibility(ROW_IDS[i], View.VISIBLE)
                         views.setTextViewText(ICON_IDS[i], m.icon)
                         views.setTextViewText(TITLE_IDS[i], m.title)

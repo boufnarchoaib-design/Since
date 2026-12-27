@@ -59,7 +59,7 @@ object SecurityQuestions {
     const val MIN_ANSWER_LENGTH = 2
 
     /** The ids are stored, so never reuse or rename them. */
-    val ALL = linkedMapOf(
+    private val ENGLISH = linkedMapOf(
         "pet" to "What was the name of your first pet?",
         "street" to "What street did you grow up on?",
         "teacher" to "Who was your favorite teacher?",
@@ -69,6 +69,10 @@ object SecurityQuestions {
         "trip" to "Where was your first trip abroad?",
         "book" to "What was the first book you loved?"
     )
+
+    val IDS: List<String> = ENGLISH.keys.toList()
+
+    fun text(id: String): String? = ENGLISH[id]?.let { tr(it) }
 
     fun create(questionId: String, answer: String): SecurityAnswer {
         val salt = Secrets.newSalt()

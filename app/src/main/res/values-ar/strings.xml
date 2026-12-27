@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts Android shows itself. The rest of the Arabic texts are in data/ArabicTexts.kt. -->
+<resources>
+    <string name="widget_label">Since – التواريخ المثبتة</string>
+    <string name="widget_description">الوقت المنقضي لتواريخك المثبتة</string>
+    <string name="widget_lock_label">Since – شاشة القفل</string>
+    <string name="widget_lock_description">الوقت المنقضي أو المتبقي للتواريخ التي اخترتها لشاشة القفل</string>
+    <string name="widget_lock_empty">افتح تاريخًا في Since وفعّل «الإظهار على شاشة القفل»</string>
+</resources>

@@ -20,6 +20,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
+            android:textAlignment="viewStart"
             android:textColor="#F2F2F5"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -30,6 +31,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
+            android:textAlignment="viewStart"
             android:textColor="#8C8C98"
             android:textSize="12sp" />
     </LinearLayout>

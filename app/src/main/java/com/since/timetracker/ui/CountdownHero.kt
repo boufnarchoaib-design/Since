@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -41,15 +42,19 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import com.since.timetracker.data.DateMath
 import com.since.timetracker.data.Moment
+import com.since.timetracker.data.TimeUnitName
+import com.since.timetracker.data.tr
 import com.since.timetracker.ui.theme.SinceTheme
 import kotlinx.coroutines.delay
 import java.util.Calendar
@@ -72,7 +77,7 @@ internal fun CountdownHero(moment: Moment) {
     val arrived = !time.future
     val days = if (arrived) 0 else time.days
     val seconds = if (arrived) 0 else (time.clockMillis / 1000L).toInt()
-    val clock = listOf(seconds / 3600 to "HRS", seconds / 60 % 60 to "MIN", seconds % 60 to "SEC")
+    val clock = listOf(seconds / 3600 to tr("HRS"), seconds / 60 % 60 to tr("MIN"), seconds % 60 to tr("SEC"))
 
     val progress by animateFloatAsState(
         targetValue = DateMath.countdownProgress(moment.created, moment.date, now),
@@ -96,10 +101,14 @@ internal fun CountdownHero(moment: Moment) {
     }
 
     val spoken = if (arrived) {
-        "Countdown finished. The day is here"
+        tr("Countdown finished. The day is here")
     } else {
-        "${DateMath.plural(days, "day")}, ${DateMath.plural(clock[0].first, "hour")}, " +
-            "${DateMath.plural(clock[1].first, "minute")} left"
+        tr(
+            "{0}, {1}, {2} left",
+            DateMath.plural(days, TimeUnitName.DAY),
+            DateMath.plural(clock[0].first, TimeUnitName.HOUR),
+            DateMath.plural(clock[1].first, TimeUnitName.MINUTE)
+        )
     }
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
@@ -131,19 +140,22 @@ internal fun CountdownHero(moment: Moment) {
                 )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                val dayText = days.toString()
+                val dayText = "%d".format(Locale.getDefault(), days)
                 val daySize = ring * (if (dayText.length > 4) 0.20f else 0.27f)
                 RollingNumber(dayText, daySize, c.accent, FontWeight.Light)
                 UnitLabel(
-                    if (arrived) "THE DAY IS HERE" else if (days == 1) "DAY" else "DAYS",
+                    if (arrived) tr("THE DAY IS HERE") else if (days == 1) tr("DAY") else tr("DAYS"),
                     if (arrived) c.accent else c.muted
                 )
                 Spacer(Modifier.height(ring * 0.04f))
-                Row(horizontalArrangement = Arrangement.spacedBy(ring * 0.05f)) {
-                    clock.forEach { (value, label) ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            RollingNumber("%02d".format(Locale.US, value), ring * 0.13f, c.text, FontWeight.Normal)
-                            UnitLabel(label, c.muted)
+                // Hours, minutes and seconds keep the order of a clock in Arabic too
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(ring * 0.05f)) {
+                        clock.forEach { (value, label) ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                RollingNumber("%02d".format(Locale.getDefault(), value), ring * 0.13f, c.text, FontWeight.Normal)
+                                UnitLabel(label, c.muted)
+                            }
                         }
                     }
                 }
@@ -156,25 +168,28 @@ internal fun CountdownHero(moment: Moment) {
 @Composable
 private fun RollingNumber(text: String, height: Dp, color: Color, weight: FontWeight) {
     val fontSize = with(LocalDensity.current) { height.toSp() }
-    Row {
-        text.forEach { digit ->
-            AnimatedContent(
-                targetState = digit,
-                transitionSpec = {
-                    (slideInVertically(tween(320)) { -it / 2 } + fadeIn(tween(320)))
-                        .togetherWith(slideOutVertically(tween(320)) { it / 2 } + fadeOut(tween(200)))
-                        .using(SizeTransform(clip = false))
-                },
-                label = "digit"
-            ) { shown ->
-                Text(
-                    text = shown.toString(),
-                    color = color,
-                    fontSize = fontSize,
-                    lineHeight = fontSize,
-                    fontWeight = weight,
-                    style = TextStyle(fontFeatureSettings = "tnum")
-                )
+    // Digits always run left to right
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row {
+            text.forEach { digit ->
+                AnimatedContent(
+                    targetState = digit,
+                    transitionSpec = {
+                        (slideInVertically(tween(320)) { -it / 2 } + fadeIn(tween(320)))
+                            .togetherWith(slideOutVertically(tween(320)) { it / 2 } + fadeOut(tween(200)))
+                            .using(SizeTransform(clip = false))
+                    },
+                    label = "digit"
+                ) { shown ->
+                    Text(
+                        text = shown.toString(),
+                        color = color,
+                        fontSize = fontSize,
+                        lineHeight = fontSize,
+                        fontWeight = weight,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                }
             }
         }
     }
@@ -188,7 +203,7 @@ private fun UnitLabel(text: String, color: Color) {
         color = color,
         fontSize = with(density) { 11.dp.toSp() },
         lineHeight = with(density) { 14.dp.toSp() },
-        letterSpacing = with(density) { 1.5.dp.toSp() },
+        letterSpacing = latinSpacing(with(density) { 1.5.dp.toSp() }),
         fontWeight = FontWeight.Medium
     )
 }

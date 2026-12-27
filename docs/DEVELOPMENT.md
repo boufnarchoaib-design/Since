@@ -2,6 +2,8 @@
 
 ## Build
 
+Every text in the app goes through `tr("...")` and needs an Arabic entry in `data/ArabicTexts.kt`; the tests fail if one is missing.
+
 You need Java 17 and Android SDK 35. The easiest way is Android Studio: open the folder, let Gradle sync, then run the app.
 
 From the command line:

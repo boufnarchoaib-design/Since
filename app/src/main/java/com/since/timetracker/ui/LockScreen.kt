@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,9 +35,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.since.timetracker.data.AttemptPolicy
+import com.since.timetracker.data.tr
 import com.since.timetracker.ui.theme.SinceTheme
 import kotlinx.coroutines.launch
 
@@ -45,8 +49,8 @@ import kotlinx.coroutines.launch
 fun LockScreen(
     canUseBiometric: Boolean,
     hasPin: Boolean,
-    title: String = "Unlock Since",
-    subtitle: String = "Enter your PIN to continue",
+    title: String = tr("Unlock Since"),
+    subtitle: String = tr("Enter your PIN to continue"),
     onSubmitPin: suspend (String) -> String?,
     waitMillis: () -> Long = { 0L },
     onRequestBiometric: () -> Unit,
@@ -91,7 +95,7 @@ fun LockScreen(
                 text = buildAnnotatedString {
                     append("Since")
                     withStyle(SpanStyle(color = c.accent, fontStyle = FontStyle.Italic)) {
-                        append(".")
+                        append(".\u200E")
                     }
                 },
                 fontFamily = FontFamily.Serif,
@@ -102,7 +106,7 @@ fun LockScreen(
             Text(text = title, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = if (wait > 0L) "Too many attempts. Try again in ${AttemptPolicy.waitText(wait)}"
+                text = if (wait > 0L) tr("Too many attempts. Try again in {0}", AttemptPolicy.waitText(wait))
                 else errorText ?: subtitle,
                 color = if (wait > 0L || errorText != null) c.danger else c.muted,
                 fontSize = 13.sp
@@ -134,6 +138,8 @@ fun LockScreen(
                     listOf("7", "8", "9"),
                     listOf(if (canUseBiometric) "FP" else "", "0", "⌫")
                 )
+                // Number pads read left to right in Arabic too
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     rows.forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -172,6 +178,7 @@ fun LockScreen(
                         }
                     }
                 }
+                }
             } else if (canUseBiometric) {
                 Spacer(Modifier.height(32.dp))
                 Box(
@@ -187,7 +194,7 @@ fun LockScreen(
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "Tap to unlock with biometrics",
+                    text = tr("Tap to unlock with biometrics"),
                     color = c.accent,
                     fontSize = 14.sp
                 )
@@ -196,7 +203,7 @@ fun LockScreen(
             if (onForgotPin != null) {
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    text = "Forgot PIN?",
+                    text = tr("Forgot PIN?"),
                     color = c.accent,
                     fontSize = 14.sp,
                     modifier = Modifier
@@ -208,7 +215,7 @@ fun LockScreen(
             if (onCancel != null) {
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    text = "Cancel",
+                    text = tr("Cancel"),
                     color = c.muted,
                     fontSize = 14.sp,
                     modifier = Modifier

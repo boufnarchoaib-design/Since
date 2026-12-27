@@ -22,6 +22,7 @@ import androidx.work.WorkManager
 import com.since.timetracker.BuildConfig
 import com.since.timetracker.MainActivity
 import com.since.timetracker.R
+import com.since.timetracker.data.tr
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -197,7 +198,7 @@ object AppUpdater {
     /** Shown once per version, so a skipped update doesn't nag every day. */
     fun notifyAvailable(context: Context, version: String) {
         if (prefs(context).getString(KEY_NOTIFIED, null) == version) return
-        val shown = notify(context, "Update available", "Since $version is ready. Tap to install.", startUpdate = true)
+        val shown = notify(context, tr("Update available"), tr("Since {0} is ready. Tap to install.", version), startUpdate = true)
         if (shown) prefs(context).edit().putString(KEY_NOTIFIED, version).apply()
     }
 
@@ -207,7 +208,7 @@ object AppUpdater {
         schedule(context)
         if (prefs(context).getString(KEY_AVAILABLE, null) == BuildConfig.VERSION_NAME) {
             prefs(context).edit().remove(KEY_AVAILABLE).apply()
-            notify(context, "Since was updated", "You now have version ${BuildConfig.VERSION_NAME}.", startUpdate = false)
+            notify(context, tr("Since was updated"), tr("You now have version {0}.", BuildConfig.VERSION_NAME), startUpdate = false)
         }
     }
 
@@ -218,7 +219,7 @@ object AppUpdater {
         ) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "App updates", NotificationManager.IMPORTANCE_DEFAULT)
+                NotificationChannel(CHANNEL_ID, tr("App updates"), NotificationManager.IMPORTANCE_DEFAULT)
             )
         }
         val open = Intent(context, MainActivity::class.java)

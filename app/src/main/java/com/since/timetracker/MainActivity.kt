@@ -33,6 +33,9 @@ import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
+import com.since.timetracker.backup.AutoBackup
+import com.since.timetracker.backup.BackupResult
+import com.since.timetracker.backup.BackupStatus
 import com.since.timetracker.data.AppLockConfig
 import com.since.timetracker.data.AppLockManager
 import com.since.timetracker.data.AttemptLimiter
@@ -51,12 +54,16 @@ import com.since.timetracker.data.SecurityQuestions
 import com.since.timetracker.data.SharedSettings
 import com.since.timetracker.data.SortMode
 import com.since.timetracker.data.ThemeMode
+import com.since.timetracker.data.TimeUnitName
+import com.since.timetracker.data.tr
 import com.since.timetracker.debug.DebugTools
 import com.since.timetracker.lockscreen.LockScreenUpdater
 import com.since.timetracker.notifications.ReminderScheduler
+import com.since.timetracker.ui.BackupPane
 import com.since.timetracker.ui.DetailScreen
 import com.since.timetracker.ui.FormScreen
 import com.since.timetracker.ui.HomeScreen
+import com.since.timetracker.ui.LanguagePane
 import com.since.timetracker.ui.LockScreen
 import com.since.timetracker.ui.NotificationScreen
 import com.since.timetracker.ui.PinRecoveryScreen
@@ -133,6 +140,8 @@ class MainActivity : FragmentActivity() {
     private var lockNotification by mutableStateOf(false)
     private var privacy by mutableStateOf(PrivacyConfig())
     private var display by mutableStateOf(DisplayConfig())
+    private var backupStatus by mutableStateOf(BackupStatus())
+    private var backupBusy by mutableStateOf(false)
     private var reminderDefaults by mutableStateOf(NotifConfig())
     private var recoveringPin by mutableStateOf(false)
     private val pinAttempts by lazy { AttemptLimiter(applicationContext, "pin") }
@@ -149,7 +158,7 @@ class MainActivity : FragmentActivity() {
     private val installPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        if (AppUpdater.canInstall(this)) startUpdate() else showToast("Updates need that permission")
+        if (AppUpdater.canInstall(this)) startUpdate() else showToast(tr("Updates need that permission"))
     }
 
     private val deviceCredentialLauncher = registerForActivityResult(
@@ -161,7 +170,7 @@ class MainActivity : FragmentActivity() {
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        showToast(if (granted) "Notifications allowed" else "Permission denied")
+        showToast(if (granted) tr("Notifications allowed") else tr("Permission denied"))
         if (granted) {
             // Results arrive before onResume, which clears suppressNextRelock, so wait until after it
             window.decorView.post { maybeRequestExactAlarm() }
@@ -177,9 +186,9 @@ class MainActivity : FragmentActivity() {
         try {
             val json = repo.exportJson(moments, includePhotos = true)
             contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-            showToast("Backup downloaded")
+            showToast(tr("Backup downloaded"))
         } catch (_: Exception) {
-            showToast("Could not save backup")
+            showToast(tr("Could not save backup"))
         }
     }
 
@@ -189,9 +198,21 @@ class MainActivity : FragmentActivity() {
         if (uri == null) return@registerForActivityResult
         try {
             contentResolver.openOutputStream(uri, "wt")?.use { it.write(sharedSettings().toJson().toByteArray()) }
-            showToast("Settings saved")
+            showToast(tr("Settings saved"))
         } catch (_: Exception) {
-            showToast("Could not save settings")
+            showToast(tr("Could not save settings"))
+        }
+    }
+
+    private val backupFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            AutoBackup.enable(this, uri)
+            backUpNow()
+        } catch (_: SecurityException) {
+            showToast(tr("That folder can\u2019t be used. Choose another one"))
         }
     }
 
@@ -228,7 +249,7 @@ class MainActivity : FragmentActivity() {
             } ?: return@registerForActivityResult
             restoreBackup(text)
         } catch (_: Exception) {
-            showToast("That doesn\u2019t look like a backup")
+            showToast(tr("That doesn\u2019t look like a backup"))
         }
     }
 
@@ -240,7 +261,7 @@ class MainActivity : FragmentActivity() {
         if (uri == null || targetId == null) return@registerForActivityResult
         val photo = MediaStorage.savePickedPhoto(this, uri)
         if (photo == null) {
-            showToast("Could not attach photo")
+            showToast(tr("Could not attach photo"))
             return@registerForActivityResult
         }
         updateMoments(
@@ -248,7 +269,7 @@ class MainActivity : FragmentActivity() {
                 if (m.id == targetId) m.copy(photos = m.photos + photo) else m
             }
         )
-        showToast("Photo added")
+        showToast(tr("Photo added"))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -265,6 +286,7 @@ class MainActivity : FragmentActivity() {
         lockNotification = repo.loadLockNotification()
         privacy = repo.loadPrivacy()
         display = repo.loadDisplay()
+        backupStatus = AutoBackup.status(this)
         reminderDefaults = repo.loadReminderDefaults()
         isUnlocked = !appLock.enabled || lockSession.unlocked
         unlockedStopAt = lockSession.unlockedStopAt
@@ -273,15 +295,15 @@ class MainActivity : FragmentActivity() {
         currentScreen = Screen.decode(savedInstanceState?.getString(STATE_SCREEN))
         pendingPhotoMomentId = savedInstanceState?.getString(STATE_PHOTO_TARGET)
         if (repo.lastLoadIncomplete) {
-            showToast("Some dates couldn\u2019t be read. A copy was kept")
+            showToast(tr("Some dates couldn\u2019t be read. A copy was kept"))
         }
 
         ReminderScheduler.rescheduleAsync(this, moments)
         refreshWidgets()
         AppUpdater.schedule(this)
         AppUpdater.knownUpdate(this)?.let {
-            updateStatus = "Version $it is available"
-            if (savedInstanceState == null) showToast("Version $it is available in Settings")
+            updateStatus = tr("Version {0} is available", it)
+            if (savedInstanceState == null) showToast(tr("Version {0} is available in Settings", it))
         }
         if (savedInstanceState == null) handleUpdateIntent(intent)
 
@@ -402,6 +424,13 @@ class MainActivity : FragmentActivity() {
                                                     }
                                                 )
                                             },
+                                            sharedDisplay = display,
+                                            hideDetails = appLock.enabled && appLock.hideNotifDetails,
+                                            onDisplayChange = { own ->
+                                                updateMoments(
+                                                    moments.map { if (it.id == moment.id) it.copy(display = own) else it }
+                                                )
+                                            },
                                             lockNotification = lockNotification,
                                             onToggleLockScreen = { toggleLockScreen(moment) },
                                             onLockNotificationChange = ::updateLockNotification,
@@ -418,7 +447,7 @@ class MainActivity : FragmentActivity() {
                                                         } else m
                                                     }
                                                 )
-                                                showToast("Milestone added")
+                                                showToast(tr("Milestone added"))
                                             },
                                             onRemoveCustomMilestone = { days ->
                                                 updateMoments(
@@ -454,7 +483,7 @@ class MainActivity : FragmentActivity() {
                                                         } else m
                                                     }
                                                 )
-                                                showToast("Note saved")
+                                                showToast(tr("Note saved"))
                                             },
                                             onDeleteNote = { noteId ->
                                                 updateMoments(
@@ -521,10 +550,10 @@ class MainActivity : FragmentActivity() {
                                             moment = moment,
                                             appLock = appLock,
                                             hiddenAsPrivate = moment.isPrivate && privacy.hideInNotifications,
-                                            display = display,
+                                            display = moment.display ?: display,
                                             onSaveDefaults = {
                                                 updateReminderDefaults(it)
-                                                showToast("New dates will start with these settings")
+                                                showToast(tr("New dates will start with these settings"))
                                             },
                                             onBack = { currentScreen = Screen.Detail(moment.id) },
                                             onRequestPermissions = ::requestNotificationPermissions,
@@ -536,9 +565,9 @@ class MainActivity : FragmentActivity() {
                                                     hideDetails
                                                 )
                                                 if (sent) {
-                                                    showToast("Test notification sent")
+                                                    showToast(tr("Test notification sent"))
                                                 } else {
-                                                    showToast("Allow notifications first")
+                                                    showToast(tr("Allow notifications first"))
                                                     requestNotificationPermissions()
                                                 }
                                             },
@@ -552,8 +581,8 @@ class MainActivity : FragmentActivity() {
                                                 )
                                                 currentScreen = Screen.Detail(moment.id)
                                                 showToast(
-                                                    if (config.frequency.key == "off") "Reminders off"
-                                                    else "Reminder saved"
+                                                    if (config.summary() == NotifConfig(milestoneAlerts = false).summary()) tr("Reminders off")
+                                                    else tr("Reminder saved")
                                                 )
                                             }
                                         )
@@ -614,11 +643,11 @@ class MainActivity : FragmentActivity() {
                                                 )
                                             )
                                             showToast(
-                                                if (moments.any { it.photos.isNotEmpty() }) "Backup copied without photos"
-                                                else "Backup copied"
+                                                if (moments.any { it.photos.isNotEmpty() }) tr("Backup copied without photos")
+                                                else tr("Backup copied")
                                             )
                                         } catch (_: RuntimeException) {
-                                            showToast("Too large to copy. Download the file instead")
+                                            showToast(tr("Too large to copy. Download the file instead"))
                                         }
                                     },
                                     onExportFile = {
@@ -631,6 +660,31 @@ class MainActivity : FragmentActivity() {
                                         importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                                     },
                                     onRestoreText = ::restoreBackup,
+                                    backup = {
+                                        BackupPane(
+                                            status = backupStatus,
+                                            busy = backupBusy,
+                                            onChooseFolder = {
+                                                suppressNextRelock = true
+                                                try {
+                                                    backupFolderLauncher.launch(null)
+                                                } catch (_: ActivityNotFoundException) {
+                                                    suppressNextRelock = false
+                                                    showToast(tr("This phone has no app for choosing a folder"))
+                                                }
+                                            },
+                                            onBackUpNow = ::backUpNow,
+                                            onTurnOff = {
+                                                AutoBackup.disable(this)
+                                                backupStatus = AutoBackup.status(this)
+                                            }
+                                        )
+                                    },
+                                    language = {
+                                        LanguagePane(
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ::openLanguageSettings else null
+                                        )
+                                    },
                                     updates = { UpdatePane(updateStatus, updateBusy, ::startUpdate) },
                                     debugTools = { DebugTools.Pane(moments, ::updateMoments, ::showToast) }
                                 )
@@ -642,9 +696,9 @@ class MainActivity : FragmentActivity() {
                                         LockScreen(
                                             canUseBiometric = false,
                                             hasPin = true,
-                                            title = if (firstPin == null) "Set 4-digit PIN" else "Confirm PIN",
-                                            subtitle = if (firstPin == null) "Choose a PIN to lock Since"
-                                            else "Enter the same PIN again",
+                                            title = if (firstPin == null) tr("Set 4-digit PIN") else tr("Confirm PIN"),
+                                            subtitle = if (firstPin == null) tr("Choose a PIN to lock Since")
+                                            else tr("Enter the same PIN again"),
                                             onSubmitPin = { pin ->
                                                 when (firstPin) {
                                                     null -> firstPin = pin
@@ -666,11 +720,11 @@ class MainActivity : FragmentActivity() {
                                                         } else {
                                                             Screen.Settings
                                                         }
-                                                        showToast("PIN saved")
+                                                        showToast(tr("PIN saved"))
                                                     }
                                                     else -> {
                                                         firstPin = null
-                                                        showToast("PINs didn\u2019t match. Try again")
+                                                        showToast(tr("PINs didn\u2019t match. Try again"))
                                                     }
                                                 }
                                                 null
@@ -682,14 +736,14 @@ class MainActivity : FragmentActivity() {
                                 }
 
                                 is Screen.SetupQuestions -> QuestionSetupScreen(
-                                    skipLabel = if (screen.afterPin) "Skip for now" else null,
+                                    skipLabel = if (screen.afterPin) tr("Skip for now") else null,
                                     onSave = { chosen ->
                                         val hashed = withContext(Dispatchers.Default) {
                                             chosen.map { (id, answer) -> SecurityQuestions.create(id, answer) }
                                         }
                                         updateAppLock(appLock.copy(questions = hashed))
                                         currentScreen = Screen.Settings
-                                        showToast("Security questions saved")
+                                        showToast(tr("Security questions saved"))
                                     },
                                     onBack = { currentScreen = Screen.Settings }
                                 )
@@ -718,26 +772,26 @@ class MainActivity : FragmentActivity() {
     private fun startUpdate() {
         if (updateBusy) return
         updateBusy = true
-        updateStatus = "Checking for updates\u2026"
+        updateStatus = tr("Checking for updates\u2026")
         lifecycleScope.launch {
             try {
                 val release = withContext(Dispatchers.IO) { AppUpdater.findUpdate(applicationContext) }
                 if (release == null) {
-                    updateStatus = "You have the latest version"
+                    updateStatus = tr("You have the latest version")
                 } else if (!AppUpdater.canInstall(this@MainActivity)) {
-                    updateStatus = "Version ${release.version} is available"
+                    updateStatus = tr("Version {0} is available", release.version)
                     requestInstallPermission()
                 } else {
-                    updateStatus = "Downloading ${release.version}\u2026"
-                    showToast("Downloading ${release.version}")
+                    updateStatus = tr("Downloading {0}", release.version)
+                    showToast(tr("Downloading {0}", release.version))
                     withContext(Dispatchers.IO) {
                         AppUpdater.install(applicationContext, AppUpdater.download(applicationContext, release))
                     }
-                    updateStatus = "Version ${release.version} is ready to install"
+                    updateStatus = tr("Version {0} is ready to install", release.version)
                 }
             } catch (_: IOException) {
-                updateStatus = "Update failed. Check your connection and try again"
-                showToast("Update failed")
+                updateStatus = tr("Update failed. Check your connection and try again")
+                showToast(tr("Update failed"))
             } finally {
                 updateBusy = false
             }
@@ -753,7 +807,7 @@ class MainActivity : FragmentActivity() {
             )
         } catch (_: ActivityNotFoundException) {
             suppressNextRelock = false
-            showToast("Allow installs for Since in Android settings")
+            showToast(tr("Allow installs for Since in Android settings"))
         }
     }
 
@@ -811,14 +865,14 @@ class MainActivity : FragmentActivity() {
     }
 
     private suspend fun unlockWithPin(pin: String): String? {
-        if (pinAttempts.waitMillis() > 0L) return "Too many attempts"
+        if (pinAttempts.waitMillis() > 0L) return tr("Too many attempts")
         val config = appLock
         val upgraded = withContext(Dispatchers.Default) {
             pinAttempts.register()
             if (!AppLockManager.verifyPin(pin, config)) return@withContext null
             pinAttempts.clear()
             if (Secrets.isCurrent(config.pinHash)) config else AppLockManager.withPin(config, pin)
-        } ?: return "Wrong PIN"
+        } ?: return tr("Wrong PIN")
         if (upgraded != config) {
             appLock = upgraded
             repo.saveAppLock(upgraded)
@@ -828,22 +882,22 @@ class MainActivity : FragmentActivity() {
     }
 
     private suspend fun checkSecurityAnswers(answers: List<String>): String? {
-        if (recoveryAttempts.waitMillis() > 0L) return "Too many attempts"
+        if (recoveryAttempts.waitMillis() > 0L) return tr("Too many attempts")
         val stored = appLock.questions
         val correct = withContext(Dispatchers.Default) {
             recoveryAttempts.register()
             SecurityQuestions.verify(stored, answers).also { if (it) recoveryAttempts.clear() }
         }
-        if (!correct) return "Those answers don\u2019t match"
+        if (!correct) return tr("Those answers don\u2019t match")
         startPinReset()
         return null
     }
 
-    private fun sharedSettings() = SharedSettings(themeMode, sortMode, reminderDefaults)
+    private fun sharedSettings() = SharedSettings(themeMode, sortMode, reminderDefaults, display)
 
     private fun applySharedSettings(settings: SharedSettings?) {
         if (settings == null) {
-            showToast("That doesn\u2019t look like a settings file")
+            showToast(tr("That doesn\u2019t look like a settings file"))
             return
         }
         settings.theme?.let {
@@ -855,7 +909,8 @@ class MainActivity : FragmentActivity() {
             repo.saveSort(it)
         }
         settings.reminders?.let(::updateReminderDefaults)
-        showToast("Settings imported")
+        settings.display?.let(::updateDisplay)
+        showToast(tr("Settings imported"))
     }
 
     private fun shareSettings() {
@@ -870,9 +925,9 @@ class MainActivity : FragmentActivity() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             suppressNextRelock = true
-            startActivity(Intent.createChooser(sendIntent, "Share settings"))
+            startActivity(Intent.createChooser(sendIntent, tr("Share settings")))
         } catch (_: IOException) {
-            showToast("Could not share settings")
+            showToast(tr("Could not share settings"))
         }
     }
 
@@ -888,6 +943,32 @@ class MainActivity : FragmentActivity() {
         refreshWidgets()
     }
 
+    private fun backUpNow() {
+        backupBusy = true
+        backupStatus = AutoBackup.status(this)
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { AutoBackup.run(applicationContext) }
+            backupBusy = false
+            backupStatus = AutoBackup.status(applicationContext)
+            showToast(
+                when (result) {
+                    BackupResult.SAVED -> tr("Backup saved")
+                    BackupResult.NOTHING_TO_SAVE -> tr("There is nothing to back up yet")
+                    BackupResult.FAILED -> tr("Backup failed")
+                }
+            )
+        }
+    }
+
+    private fun openLanguageSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        try {
+            startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.parse("package:$packageName")))
+        } catch (_: ActivityNotFoundException) {
+            showToast(tr("Change the language in your phone\u2019s settings"))
+        }
+    }
+
     private fun updateDisplay(next: DisplayConfig) {
         display = next
         repo.saveDisplay(next)
@@ -899,8 +980,8 @@ class MainActivity : FragmentActivity() {
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         @Suppress("DEPRECATION")
         val intent = keyguard.createConfirmDeviceCredentialIntent(
-            "Reset Since PIN",
-            "Confirm your phone\u2019s screen lock to choose a new PIN"
+            tr("Reset Since PIN"),
+            tr("Confirm your phone\u2019s screen lock to choose a new PIN")
         ) ?: return
         deviceCredentialLauncher.launch(intent)
     }
@@ -929,7 +1010,7 @@ class MainActivity : FragmentActivity() {
     private fun toggleLockScreen(moment: Moment) {
         val max = LockScreenUpdater.MAX_DATES
         if (!moment.lockScreen && moments.count { it.lockScreen } >= max) {
-            showToast("Only $max dates fit. Turn another one off first")
+            showToast(tr("Only {0} dates fit. Turn another one off first", max))
             return
         }
         updateMoments(
@@ -944,46 +1025,47 @@ class MainActivity : FragmentActivity() {
         if (enabled) requestNotificationPermissions()
     }
 
-    private fun reminderInputs(m: Moment) = listOf(m.id, m.title, m.icon, m.date, m.notif, m.isPrivate)
+    private fun reminderInputs(m: Moment) = listOf(m.id, m.title, m.icon, m.date, m.notif, m.isPrivate, m.display)
 
     private fun restoreBackup(raw: String) {
         val result = repo.importJson(raw, moments)
         if (result == null) {
-            showToast("That doesn\u2019t look like a backup")
+            showToast(tr("That doesn\u2019t look like a backup"))
             return
         }
         val (merged, count) = result
         updateAppLock(repo.loadAppLock())
         updateMoments(merged)
-        showToast("$count restored")
+        showToast(tr("{0} restored", DateMath.plural(count, TimeUnitName.MOMENT)))
     }
 
     private fun shareMomentText(moment: Moment) {
         suppressNextRelock = true
         val diff = DateMath.calc(moment.date)
         val parts = buildList {
-            if (diff.years > 0) add(DateMath.plural(diff.years, "year"))
-            if (diff.months > 0) add(DateMath.plural(diff.months, "month"))
-            if (diff.days > 0 || isEmpty()) add(DateMath.plural(diff.days, "day"))
+            if (diff.years > 0) add(DateMath.plural(diff.years, TimeUnitName.YEAR))
+            if (diff.months > 0) add(DateMath.plural(diff.months, TimeUnitName.MONTH))
+            if (diff.days > 0 || isEmpty()) add(DateMath.plural(diff.days, TimeUnitName.DAY))
         }
+        val total = DateMath.plural(diff.totalDays, TimeUnitName.DAY)
         val ago = when {
-            diff.totalDays == 0 -> "Today"
-            diff.future -> "${DateMath.formatNumber(diff.totalDays)} ${if (diff.totalDays == 1) "day" else "days"} to go"
-            else -> "${DateMath.formatNumber(diff.totalDays)} ${if (diff.totalDays == 1) "day" else "days"} ago"
+            diff.totalDays == 0 -> tr("Today")
+            diff.future -> tr("{0} to go", total)
+            else -> tr("{0} ago", total)
         }
-        val text = "${moment.icon} ${moment.title} — $ago (${parts.joinToString(", ")})\n${DateMath.formatDate(moment.date)}"
+        val text = "${moment.icon} ${moment.title} — $ago (${parts.joinToString(tr(", "))})\n${DateMath.formatDate(moment.date)}"
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, moment.title)
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        startActivity(Intent.createChooser(sendIntent, "Share moment"))
+        startActivity(Intent.createChooser(sendIntent, tr("Share moment")))
     }
 
     private fun shareMomentCard(moment: Moment, darkTheme: Boolean) {
         val uri = ShareCardGenerator.createCardUri(this, moment, darkTheme)
         if (uri == null) {
-            showToast("Could not generate share card")
+            showToast(tr("Could not generate share card"))
             return
         }
         suppressNextRelock = true
@@ -993,7 +1075,7 @@ class MainActivity : FragmentActivity() {
             putExtra(Intent.EXTRA_TEXT, "${moment.icon} ${moment.title}")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        startActivity(Intent.createChooser(sendIntent, "Share card"))
+        startActivity(Intent.createChooser(sendIntent, tr("Share card")))
     }
 
     private fun requestNotificationPermissions() {
@@ -1008,7 +1090,7 @@ class MainActivity : FragmentActivity() {
                 return
             }
         }
-        showToast("Notifications allowed")
+        showToast(tr("Notifications allowed"))
         maybeRequestExactAlarm()
         ReminderScheduler.rescheduleAsync(this, moments)
     }

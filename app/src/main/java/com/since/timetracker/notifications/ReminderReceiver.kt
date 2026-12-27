@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import com.since.timetracker.MainActivity
 import com.since.timetracker.R
 import com.since.timetracker.data.MomentRepository
+import com.since.timetracker.data.tr
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -50,8 +51,8 @@ class ReminderReceiver : BroadcastReceiver() {
         val title = if (hideDetails) "Since" else rawTitle
         val body = when {
             !hideDetails -> rawBody
-            isCountdown -> "A countdown reached zero"
-            else -> "You have a reminder"
+            isCountdown -> tr("A countdown reached zero")
+            else -> tr("You have a reminder")
         }
 
         val openIntent = Intent(context, MainActivity::class.java).apply {

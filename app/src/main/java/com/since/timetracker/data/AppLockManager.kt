@@ -67,9 +67,9 @@ object AppLockManager {
         )
 
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Since")
-            .setSubtitle("Use your fingerprint or face to view your dates")
-            .setNegativeButtonText("Use PIN")
+            .setTitle(tr("Unlock Since"))
+            .setSubtitle(tr("Use your fingerprint or face to view your dates"))
+            .setNegativeButtonText(tr("Use PIN"))
             .setAllowedAuthenticators(ALLOWED_AUTHENTICATORS)
             .build()
 

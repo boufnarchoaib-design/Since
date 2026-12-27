@@ -24,6 +24,7 @@ import com.since.timetracker.R
 import com.since.timetracker.data.DateMath
 import com.since.timetracker.data.LockRow
 import com.since.timetracker.data.MomentRepository
+import com.since.timetracker.data.tr
 import com.since.timetracker.widget.SinceWidgetProvider
 
 /** Lock screen widget. It can also be placed on the home screen. */
@@ -67,7 +68,7 @@ object LockScreenUpdater {
         val chosen = repo.loadMoments()
             .filter { it.lockScreen && !(it.isPrivate && hidePrivate) }
             .take(MAX_DATES)
-            .map { display.lockRow(it, hideDetails) }
+            .map { (it.display ?: display).lockRow(it, hideDetails) }
         val notified = if (repo.loadLockNotification()) chosen else emptyList()
 
         val manager = AppWidgetManager.getInstance(context)
@@ -82,6 +83,7 @@ object LockScreenUpdater {
     private fun widgetViews(context: Context, chosen: List<LockRow>): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_lock)
         views.setOnClickPendingIntent(R.id.lock_root, openApp(context))
+        views.setTextViewText(R.id.lock_empty, context.getString(R.string.widget_lock_empty))
         views.setViewVisibility(R.id.lock_empty, if (chosen.isEmpty()) View.VISIBLE else View.GONE)
         views.removeAllViews(R.id.lock_rows)
         for (content in chosen) {
@@ -152,10 +154,10 @@ object LockScreenUpdater {
         // default importance and removes the sound instead
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Lock screen counters",
+            tr("Lock screen counters"),
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Silent, ongoing counters for the dates you chose"
+            description = tr("Silent, ongoing counters for the dates you chose")
             setSound(null, null)
             enableVibration(false)
             setShowBadge(false)

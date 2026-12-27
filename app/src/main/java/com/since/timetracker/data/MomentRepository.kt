@@ -86,31 +86,13 @@ class MomentRepository(private val context: Context) {
     }
 
     fun loadDisplay(): DisplayConfig = try {
-        val obj = JSONObject(prefs.getString(KEY_DISPLAY, null) ?: "{}")
-        DisplayConfig(
-            lockIcon = obj.optBoolean("lockIcon", true),
-            lockTitle = obj.optBoolean("lockTitle", true),
-            lockDate = obj.optBoolean("lockDate", false),
-            lockCounter = LockCounter.entries.firstOrNull { it.key == obj.optString("lockCounter") }
-                ?: LockCounter.DAYS_CLOCK,
-            alertIcon = obj.optBoolean("alertIcon", true),
-            alertTitle = obj.optBoolean("alertTitle", true),
-            alertMessage = obj.optBoolean("alertMessage", true)
-        )
+        DisplayConfig.fromJson(JSONObject(prefs.getString(KEY_DISPLAY, null) ?: "{}"))
     } catch (_: Exception) {
         DisplayConfig()
     }
 
     fun saveDisplay(config: DisplayConfig) {
-        val obj = JSONObject()
-            .put("lockIcon", config.lockIcon)
-            .put("lockTitle", config.lockTitle)
-            .put("lockDate", config.lockDate)
-            .put("lockCounter", config.lockCounter.key)
-            .put("alertIcon", config.alertIcon)
-            .put("alertTitle", config.alertTitle)
-            .put("alertMessage", config.alertMessage)
-        prefs.edit().putString(KEY_DISPLAY, obj.toString()).apply()
+        prefs.edit().putString(KEY_DISPLAY, config.toJson().toString()).apply()
     }
 
     fun loadLockNotification(): Boolean = prefs.getBoolean(KEY_LOCK_NOTIFICATION, false)
@@ -275,12 +257,15 @@ class MomentRepository(private val context: Context) {
                     .put("msAlerts", m.notif.milestoneAlerts)
                     .put("customMs", customMsArr)
                     .put("cdAlert", m.notif.countdownAlert)
+                    .put("yearly", m.notif.anniversaryAlert)
+                    .put("headsUp", JSONArray(m.notif.headsUpDays))
             )
             .put("journal", journalArr)
             .put("photos", photosArr)
             .put("last", m.last)
             .put("lock", m.lockScreen)
             .put("private", m.isPrivate)
+            .put("display", m.display?.toJson())
     }
 
     private fun parseMoment(obj: JSONObject?): Moment? {
@@ -355,13 +340,16 @@ class MomentRepository(private val context: Context) {
                 customMessage = customMsg,
                 milestoneAlerts = msAlerts,
                 customMilestones = customMs.distinct().sorted(),
-                countdownAlert = notifObj?.optBoolean("cdAlert", true) ?: true
+                countdownAlert = notifObj?.optBoolean("cdAlert", true) ?: true,
+                anniversaryAlert = notifObj?.optBoolean("yearly", false) ?: false,
+                headsUpDays = SharedSettings.headsUpFromJson(notifObj?.optJSONArray("headsUp"))
             ),
             last = obj.optLong("last", 0L),
             journal = journal.sortedByDescending { it.timestamp },
             photos = photos,
             lockScreen = obj.optBoolean("lock", false),
-            isPrivate = obj.optBoolean("private", false)
+            isPrivate = obj.optBoolean("private", false),
+            display = obj.optJSONObject("display")?.let(DisplayConfig::fromJson)
         )
     }
 

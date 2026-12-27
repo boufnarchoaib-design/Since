@@ -13,11 +13,11 @@ val CATEGORIES = listOf(
 
 val DEFAULT_MILESTONE_ALERTS = listOf(100, 500, 1000)
 
-enum class CounterDisplayMode(val key: String, val label: String) {
-    YMD("ymd", "Years / Months / Days"),
-    DAYS("days", "Total Days"),
-    WEEKS("weeks", "Weeks"),
-    HOURS("hours", "Hours");
+enum class CounterDisplayMode(val key: String) {
+    YMD("ymd"),
+    DAYS("days"),
+    WEEKS("weeks"),
+    HOURS("hours");
 
     fun next(): CounterDisplayMode {
         val all = entries
@@ -30,12 +30,14 @@ enum class CounterDisplayMode(val key: String, val label: String) {
     }
 }
 
-enum class NotifFrequency(val key: String, val label: String) {
+enum class NotifFrequency(val key: String, private val english: String) {
     OFF("off", "Off"),
     DAILY("daily", "Daily"),
     WEEKLY("weekly", "Weekly"),
     MONTHLY("monthly", "Monthly"),
     CUSTOM("custom", "Custom");
+
+    val label: String get() = tr(english)
 
     companion object {
         fun fromKey(key: String?): NotifFrequency =
@@ -43,12 +45,14 @@ enum class NotifFrequency(val key: String, val label: String) {
     }
 }
 
-enum class SortMode(val key: String, val label: String) {
+enum class SortMode(val key: String, private val english: String) {
     NEWEST("new", "Newest"),
     OLDEST("old", "Oldest"),
     RECENTLY_ADDED("add", "Recently added"),
     NEXT_ANNIVERSARY("ann", "Next anniversary"),
     TITLE_AZ("az", "Title (A–Z)");
+
+    val label: String get() = tr(english)
 
     companion object {
         fun fromKey(key: String?): SortMode =
@@ -56,10 +60,12 @@ enum class SortMode(val key: String, val label: String) {
     }
 }
 
-enum class ThemeMode(val key: String, val label: String) {
+enum class ThemeMode(val key: String, private val english: String) {
     AUTO("auto", "Auto"),
     DARK("dark", "Dark"),
     LIGHT("light", "Light");
+
+    val label: String get() = tr(english)
 
     companion object {
         fun fromKey(key: String?): ThemeMode =
@@ -86,34 +92,36 @@ data class NotifConfig(
     val customMessage: String = "",
     val milestoneAlerts: Boolean = true,
     val customMilestones: List<Int> = emptyList(),
-    val countdownAlert: Boolean = true
+    val countdownAlert: Boolean = true,
+    /** Alert every year on the date, whatever [frequency] is. */
+    val anniversaryAlert: Boolean = false,
+    /** How many days before the date, or before each anniversary, to alert. */
+    val headsUpDays: List<Int> = emptyList()
 ) {
     fun summary(): String {
-        val recurring = if (frequency == NotifFrequency.OFF) {
-            "Reminders off"
-        } else {
-            val prefix = when (frequency) {
-                NotifFrequency.DAILY -> "Every day"
-                NotifFrequency.WEEKLY -> "Every week"
-                NotifFrequency.MONTHLY -> "Every month"
-                NotifFrequency.CUSTOM -> "Every $everyDays ${if (everyDays == 1) "day" else "days"}"
-                NotifFrequency.OFF -> ""
-            }
-            "$prefix at $time"
+        val recurring = when (frequency) {
+            NotifFrequency.OFF -> tr("Reminders off")
+            NotifFrequency.DAILY -> tr("Every day at {0}", time)
+            NotifFrequency.WEEKLY -> tr("Every week at {0}", time)
+            NotifFrequency.MONTHLY -> tr("Every month at {0}", time)
+            NotifFrequency.CUSTOM -> tr("Every {0} at {1}", DateMath.plural(everyDays, TimeUnitName.DAY), time)
         }
-        return if (milestoneAlerts) "$recurring · Milestone alerts on" else recurring
+        return listOfNotNull(
+            recurring,
+            tr("Yearly alert on").takeIf { anniversaryAlert },
+            tr("Heads-up on").takeIf { headsUpDays.isNotEmpty() },
+            tr("Milestone alerts on").takeIf { milestoneAlerts }
+        ).joinToString(" · ")
     }
 
     fun resolvedMessage(title: String, days: Int): String {
-        val dayLabel = if (days == 1) "day" else "days"
-        val formattedDays = DateMath.formatNumber(days)
         val trimmed = customMessage.trim()
         return if (trimmed.isNotEmpty()) {
             trimmed
-                .replace("{days}", formattedDays)
+                .replace("{days}", DateMath.formatNumber(days))
                 .replace("{title}", title)
         } else {
-            "It\u2019s been $formattedDays $dayLabel since $title!"
+            tr("It\u2019s been {0} since {1}!", DateMath.plural(days, TimeUnitName.DAY), title)
         }
     }
 
@@ -156,7 +164,9 @@ data class Moment(
     val journal: List<JournalNote> = emptyList(),
     val photos: List<PhotoItem> = emptyList(),
     val lockScreen: Boolean = false,
-    val isPrivate: Boolean = false
+    val isPrivate: Boolean = false,
+    /** This date's own display choices, or null to use the ones from Settings. */
+    val display: DisplayConfig? = null
 )
 
 fun newMomentId(): String = UUID.randomUUID().toString().replace("-", "").take(12)

@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.since.timetracker.BuildConfig
+import com.since.timetracker.data.tr
 import com.since.timetracker.ui.SinceButton
 import com.since.timetracker.ui.SincePane
 import com.since.timetracker.ui.SinceSwitchRow
@@ -23,10 +24,10 @@ fun UpdatePane(status: String?, busy: Boolean, onUpdate: () -> Unit) {
     val context = LocalContext.current
     val c = SinceTheme.colors
     var enabled by remember { mutableStateOf(AppUpdater.isEnabled(context)) }
-    SincePane(title = "Updates") {
-        Text(text = "Version ${BuildConfig.VERSION_NAME}", color = c.text, fontSize = 14.sp)
+    SincePane(title = tr("Updates")) {
+        Text(text = tr("Version {0}", BuildConfig.VERSION_NAME), color = c.text, fontSize = 14.sp)
         if (!AppUpdater.supported) {
-            Text(text = "Debug builds don’t update themselves.", color = c.muted, fontSize = 13.sp)
+            Text(text = tr("Debug builds don’t update themselves."), color = c.muted, fontSize = 13.sp)
             return@SincePane
         }
         if (status != null) {
@@ -34,8 +35,8 @@ fun UpdatePane(status: String?, busy: Boolean, onUpdate: () -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
         SinceSwitchRow(
-            title = "Automatic updates",
-            subtitle = "Checks GitHub once a day",
+            title = tr("Automatic updates"),
+            subtitle = tr("Checks GitHub once a day"),
             checked = enabled,
             onCheckedChange = {
                 enabled = it
@@ -44,7 +45,7 @@ fun UpdatePane(status: String?, busy: Boolean, onUpdate: () -> Unit) {
         )
         Spacer(Modifier.height(10.dp))
         SinceButton(
-            text = if (busy) "Please wait…" else "Check for updates",
+            text = if (busy) tr("Please wait…") else tr("Check for updates"),
             compact = true,
             onClick = { if (!busy) onUpdate() }
         )

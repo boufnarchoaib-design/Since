@@ -262,9 +262,12 @@ object DateMath {
 
     fun formatNumber(value: Long): String = NumberFormat.getIntegerInstance().format(value)
 
-    fun plural(value: Int, unit: String): String = "$value $unit${if (value == 1) "" else "s"}"
+    fun plural(value: Int, unit: TimeUnitName): String =
+        if (isArabic) unit.arabic.format(value.toLong())
+        else "${formatNumber(value)} ${if (value == 1) unit.one else unit.many}"
 
     fun ordinal(value: Int): String {
+        if (isArabic) return formatNumber(value)
         val suffixes = arrayOf("th", "st", "nd", "rd")
         val mod100 = value % 100
         val suffix = suffixes.getOrElse((mod100 - 20) % 10) {
@@ -274,32 +277,30 @@ object DateMath {
     }
 
     fun headText(diff: DateDiff): String {
-        if (diff.totalDays == 0) return "Today"
+        if (diff.totalDays == 0) return tr("Today")
         val unit = when {
-            diff.years >= 1 -> plural(diff.years, "year")
-            diff.months >= 1 -> plural(diff.months, "month")
-            else -> plural(diff.totalDays, "day")
+            diff.years >= 1 -> plural(diff.years, TimeUnitName.YEAR)
+            diff.months >= 1 -> plural(diff.months, TimeUnitName.MONTH)
+            else -> plural(diff.totalDays, TimeUnitName.DAY)
         }
-        return if (diff.future) "In $unit" else "$unit ago"
+        return if (diff.future) tr("In {0}", unit) else tr("{0} ago", unit)
     }
+
+    /** Short day count for tight spaces, such as "432d". */
+    fun shortDays(days: Int): String =
+        if (isArabic) plural(days, TimeUnitName.DAY) else "${formatNumber(days)}d"
+
+    /** Such as "1y 2m 6d". Parts that are zero are left out. */
+    fun shortParts(diff: DateDiff): String = listOf(
+        diff.years to "{0}y",
+        diff.months to "{0}m",
+        diff.days to "{0}d"
+    ).filter { it.first > 0 }.joinToString(" ") { (value, pattern) -> tr(pattern, formatNumber(value)) }
 
     fun compactBreakdown(diff: DateDiff): String {
-        if (diff.totalDays == 0) return "Today"
-        val parts = buildList {
-            if (diff.years > 0) add("${diff.years}y")
-            if (diff.months > 0) add("${diff.months}m")
-            if (diff.days > 0 || isEmpty()) add("${diff.days}d")
-        }
-        return if (diff.future) "in ${parts.joinToString(" ")}" else parts.joinToString(" ")
-    }
-
-    fun liveClockText(future: Boolean): String {
-        val now = Calendar.getInstance()
-        val h = if (future) 23 - now.get(Calendar.HOUR_OF_DAY) else now.get(Calendar.HOUR_OF_DAY)
-        val m = if (future) 59 - now.get(Calendar.MINUTE) else now.get(Calendar.MINUTE)
-        val s = if (future) 59 - now.get(Calendar.SECOND) else now.get(Calendar.SECOND)
-        val label = if (future) "DAYS UNTIL" else "DAYS SINCE"
-        return "%02d:%02d:%02d · %s".format(Locale.US, h, m, s, label)
+        if (diff.totalDays == 0) return tr("Today")
+        val parts = shortParts(diff)
+        return if (diff.future) tr("in {0}", parts) else parts
     }
 
     fun timeOnlyClockText(future: Boolean): String {
@@ -307,6 +308,6 @@ object DateMath {
         val h = if (future) 23 - now.get(Calendar.HOUR_OF_DAY) else now.get(Calendar.HOUR_OF_DAY)
         val m = if (future) 59 - now.get(Calendar.MINUTE) else now.get(Calendar.MINUTE)
         val s = if (future) 59 - now.get(Calendar.SECOND) else now.get(Calendar.SECOND)
-        return "%02d:%02d:%02d".format(Locale.US, h, m, s)
+        return "%02d:%02d:%02d".format(Locale.getDefault(), h, m, s)
     }
 }

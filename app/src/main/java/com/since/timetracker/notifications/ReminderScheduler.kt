@@ -21,8 +21,11 @@ import com.since.timetracker.data.DateMath
 import com.since.timetracker.data.DisplayConfig
 import com.since.timetracker.data.Moment
 import com.since.timetracker.data.MomentRepository
+import com.since.timetracker.data.TimeUnitName
 import com.since.timetracker.data.NotifFrequency
+import com.since.timetracker.data.Occasions
 import com.since.timetracker.data.Ymd
+import com.since.timetracker.data.tr
 import java.util.Calendar
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -52,24 +55,24 @@ object ReminderScheduler {
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val existing = manager.getNotificationChannel(CHANNEL_ID)
-            if (existing == null) {
-                val channel = NotificationChannel(
+            // Creating a channel again only updates its name and description, so this also
+            // follows a language change
+            manager.createNotificationChannel(
+                NotificationChannel(
                     CHANNEL_ID,
-                    "Reminders & Milestones",
+                    tr("Reminders & Milestones"),
                     NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "Scheduled reminders and milestone alerts for saved dates"
+                    description = tr("Scheduled reminders and milestone alerts for saved dates")
                 }
-                manager.createNotificationChannel(channel)
-            }
+            )
             manager.createNotificationChannel(
                 NotificationChannel(
                     COUNTDOWN_CHANNEL_ID,
-                    "Countdown finished",
+                    tr("Countdown finished"),
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Alerts you the moment a countdown reaches zero"
+                    description = tr("Alerts you the moment a countdown reaches zero")
                 }
             )
         }
@@ -93,7 +96,7 @@ object ReminderScheduler {
         }
         ensureChannel(context)
         val displayTitle = if (hideDetails) "Since" else title
-        val displayBody = if (hideDetails) "You have a reminder" else body
+        val displayBody = if (hideDetails) tr("You have a reminder") else body
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -144,7 +147,7 @@ object ReminderScheduler {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val prefs = context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE)
         val hidePrivate = MomentRepository(context).loadPrivacy().hideInNotifications
-        val display = MomentRepository(context).loadDisplay()
+        val sharedDisplay = MomentRepository(context).loadDisplay()
         val hideAll = try {
             val lock = MomentRepository(context).loadAppLock()
             lock.enabled && lock.hideNotifDetails
@@ -173,6 +176,7 @@ object ReminderScheduler {
 
         for (moment in moments) {
             val hideDetails = hideAll || (moment.isPrivate && hidePrivate)
+            val display = moment.display ?: sharedDisplay
             // 1. Recurring reminders
             if (moment.notif.frequency != NotifFrequency.OFF) {
                 candidates.addAll(
@@ -185,20 +189,22 @@ object ReminderScheduler {
                     computeMilestoneOccurrences(moment, nowMillis, hideDetails, display)
                 )
             }
-            // 3. Countdown reaching zero
+            // 3. Anniversaries and heads-up alerts
+            candidates.addAll(computeOccasions(moment, nowMillis, hideDetails, display))
+            // 4. Countdown reaching zero
             val zeroAt = DateMath.startOfDay(DateMath.parse(moment.date))
             if (moment.notif.countdownAlert && zeroAt > nowMillis) {
                 val text = display.alertText(
                     moment,
-                    message = "Countdown finished. The day is here!",
-                    generic = "A countdown reached zero",
+                    message = tr("Countdown finished. The day is here!"),
+                    generic = tr("A countdown reached zero"),
                     celebrate = true
                 )
                 candidates.add(
                     ScheduledOccurrence(
                         zeroAt,
                         if (hideDetails) "Since" else text.title,
-                        if (hideDetails) "A countdown reached zero" else text.body,
+                        if (hideDetails) tr("A countdown reached zero") else text.body,
                         COUNTDOWN_CHANNEL_ID
                     )
                 )
@@ -262,7 +268,10 @@ object ReminderScheduler {
         }
 
         val needsRefill = candidates.size > MAX_ALARMS ||
-            moments.any { it.notif.frequency != NotifFrequency.OFF }
+            moments.any {
+                it.notif.frequency != NotifFrequency.OFF ||
+                    it.notif.anniversaryAlert || it.notif.headsUpDays.isNotEmpty()
+            }
         scheduleRefill(context, alarmManager, needsRefill)
     }
 
@@ -290,6 +299,34 @@ object ReminderScheduler {
             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
         }
         alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pi)
+    }
+
+    private fun computeOccasions(
+        moment: Moment,
+        nowMillis: Long,
+        hideDetails: Boolean,
+        display: DisplayConfig
+    ): List<ScheduledOccurrence> {
+        val (hour, minute) = DateMath.parseTime(moment.notif.time)
+        return Occasions.upcoming(moment.date, moment.notif).mapNotNull { occasion ->
+            val day = occasion.alertDay
+            val at = Calendar.getInstance()
+            at.set(day.y, day.m - 1, day.d, hour, minute, 0)
+            at.set(Calendar.MILLISECOND, 0)
+            if (at.timeInMillis <= nowMillis) return@mapNotNull null
+            val generic = tr("You have a reminder")
+            val text = display.alertText(
+                moment,
+                message = occasion.message(display.subject(moment)),
+                generic = generic,
+                celebrate = occasion.daysAhead == 0
+            )
+            ScheduledOccurrence(
+                at.timeInMillis,
+                if (hideDetails) "Since" else text.title,
+                if (hideDetails) generic else text.body
+            )
+        }
     }
 
     private fun computeRecurringOccurrences(
@@ -335,7 +372,7 @@ object ReminderScheduler {
             }
 
             if (matches) {
-                val generic = "You have a reminder"
+                val generic = tr("You have a reminder")
                 val text = display.alertText(
                     moment,
                     message = moment.notif.resolvedMessage(display.subject(moment), days),
@@ -367,11 +404,14 @@ object ReminderScheduler {
             val atMillis = cal.timeInMillis
             if (atMillis <= nowMillis) continue
 
-            val formattedDays = DateMath.formatNumber(days)
-            val generic = "You reached a milestone!"
+            val generic = tr("You reached a milestone!")
             val text = display.alertText(
                 moment,
-                message = "Milestone reached: $formattedDays days since ${display.subject(moment)}!",
+                message = tr(
+                    "Milestone reached: {0} since {1}!",
+                    DateMath.plural(days, TimeUnitName.DAY),
+                    display.subject(moment)
+                ),
                 generic = generic,
                 celebrate = true
             )
