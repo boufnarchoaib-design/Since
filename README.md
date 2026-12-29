@@ -11,9 +11,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="250" alt="List of saved dates with day counts">
-  <img src="docs/screenshots/detail.png" width="250" alt="One date with its live counter and milestones">
-  <img src="docs/screenshots/reminders.png" width="250" alt="Reminder settings with a notification preview">
+  <img src="docs/screenshots/home.png" width="200" alt="List of saved dates with day counts">
+  <img src="docs/screenshots/detail.png" width="200" alt="One date with its live counter and tabs">
+  <img src="docs/screenshots/island.png" width="200" alt="Open floating island above its settings">
+  <img src="docs/screenshots/reminders.png" width="200" alt="Reminder settings with a notification preview">
 </p>
 
 ## Features
