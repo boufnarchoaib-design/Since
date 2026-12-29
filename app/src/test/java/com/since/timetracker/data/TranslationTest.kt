@@ -33,6 +33,7 @@ class TranslationTest {
     fun choicesQuestionsAndCategoriesAreArabic() {
         val labels = NotifFrequency.entries.map { it.label } + SortMode.entries.map { it.label } +
             ThemeMode.entries.map { it.label } + LockCounter.entries.map { it.label } +
+            CameraSpot.entries.map { it.label } +
             SecurityQuestions.IDS.map { SecurityQuestions.text(it)!! } + CATEGORIES.map { tr(it) }
         assertEquals(emptyList<String>(), labels.filter { it.contains(Regex("[A-Za-z]")) })
     }
@@ -46,6 +47,23 @@ class TranslationTest {
                 placeholder.findAll(arabic).map { it.value }.sorted().toList()
             )
         }
+    }
+
+    /** Egypt writes other digits by default, Algeria doesn't. */
+    @Test
+    fun arabicKeepsWesternDigits() {
+        Locale.setDefault(Locale("ar", "EG"))
+        val texts = listOf(
+            DateMath.formatNumber(1433),
+            DateMath.formatDate("2025-10-22"),
+            DateMath.formatTimestamp(1_760_000_000_000L),
+            DateMath.timeOnlyClockText(false),
+            tr("Up to {0} dates", 3)
+        )
+        texts.forEach { text ->
+            assertTrue(text, text.any { it in '0'..'9' } && text.none { it.isDigit() && it !in '0'..'9' })
+        }
+        assertEquals("21:05", westernDigits("\u0662\u0661:\u0660\u0665").toString())
     }
 
     @Test

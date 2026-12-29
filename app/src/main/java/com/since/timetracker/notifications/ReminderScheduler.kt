@@ -30,24 +30,30 @@ import java.util.Calendar
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
+/** [source] says which alert of which date this is. */
 data class ScheduledOccurrence(
+    val source: String,
     val atMillis: Long,
     val title: String,
     val body: String,
     val channelId: String = ReminderScheduler.CHANNEL_ID
-)
+) {
+    /** Stays the same when the queue is built again, unless the alert moves to another time. */
+    val key: String get() = "$source|$atMillis"
+}
 
 object ReminderScheduler {
     const val CHANNEL_ID = "since_reminders"
     const val COUNTDOWN_CHANNEL_ID = "since_countdowns"
     const val EXTRA_CHANNEL = "channel"
-    const val EXTRA_NOTIF_ID = "notif_id"
+    const val EXTRA_KEY = "key"
     const val EXTRA_TITLE = "title"
     const val EXTRA_BODY = "body"
     const val ACTION_REFILL = "com.since.timetracker.ACTION_REFILL_REMINDERS"
 
     private const val PREFS_ALARMS = "since_alarm_ids"
     private const val KEY_COUNT = "count"
+    private const val KEY_WAITING = "waiting"
     private const val MAX_ALARMS = 450
     private const val MAX_PER_ENTRY = 30
     private const val MAX_LOOKAHEAD_DAYS = 800
@@ -129,6 +135,33 @@ object ReminderScheduler {
     fun scheduledCount(context: Context): Int =
         context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE).getInt(KEY_COUNT, 0)
 
+    private val waitingLock = Any()
+
+    /**
+     * Marks an alert as shown. False if it was shown already, which happens when the queue is built
+     * again at the moment Android delivers the alert.
+     */
+    fun claim(context: Context, key: String): Boolean = synchronized(waitingLock) {
+        val prefs = context.getSharedPreferences(PREFS_ALARMS, Context.MODE_PRIVATE)
+        val waiting = prefs.getStringSet(KEY_WAITING, null).orEmpty()
+        if (key !in waiting) return false
+        prefs.edit().putStringSet(KEY_WAITING, waiting - key).apply()
+        true
+    }
+
+    /**
+     * Splits [candidates] into alerts that are due but never came, and alerts still ahead. Android can
+     * deliver an alert late, so one that is past counts as missed while it is still in [waiting].
+     */
+    internal fun splitDue(
+        candidates: List<ScheduledOccurrence>,
+        waiting: Set<String>,
+        nowMillis: Long
+    ): Pair<List<ScheduledOccurrence>, List<ScheduledOccurrence>> {
+        val (past, ahead) = candidates.sortedBy { it.atMillis }.partition { it.atMillis <= nowMillis }
+        return past.filter { it.key in waiting } to ahead
+    }
+
     private val executor = Executors.newSingleThreadExecutor()
     private val latestRequest = AtomicInteger()
 
@@ -172,6 +205,8 @@ object ReminderScheduler {
         }
 
         val nowMillis = System.currentTimeMillis()
+        // Alerts from earlier today may still be waiting. Older ones have texts that no longer fit the day
+        val fromMillis = DateMath.startOfDay(DateMath.today())
         val candidates = mutableListOf<ScheduledOccurrence>()
 
         for (moment in moments) {
@@ -180,20 +215,20 @@ object ReminderScheduler {
             // 1. Recurring reminders
             if (moment.notif.frequency != NotifFrequency.OFF) {
                 candidates.addAll(
-                    computeRecurringOccurrences(moment, nowMillis, MAX_PER_ENTRY, hideDetails, display)
+                    computeRecurringOccurrences(moment, fromMillis, MAX_PER_ENTRY, hideDetails, display)
                 )
             }
             // 2. Milestone alerts (100, 500, 1,000 + custom milestones)
             if (moment.notif.milestoneAlerts) {
                 candidates.addAll(
-                    computeMilestoneOccurrences(moment, nowMillis, hideDetails, display)
+                    computeMilestoneOccurrences(moment, fromMillis, hideDetails, display)
                 )
             }
             // 3. Anniversaries and heads-up alerts
-            candidates.addAll(computeOccasions(moment, nowMillis, hideDetails, display))
+            candidates.addAll(computeOccasions(moment, fromMillis, hideDetails, display))
             // 4. Countdown reaching zero
             val zeroAt = DateMath.startOfDay(DateMath.parse(moment.date))
-            if (moment.notif.countdownAlert && zeroAt > nowMillis) {
+            if (moment.notif.countdownAlert && zeroAt >= fromMillis) {
                 val text = display.alertText(
                     moment,
                     message = tr("Countdown finished. The day is here!"),
@@ -202,6 +237,7 @@ object ReminderScheduler {
                 )
                 candidates.add(
                     ScheduledOccurrence(
+                        "${moment.id}|countdown",
                         zeroAt,
                         if (hideDetails) "Since" else text.title,
                         if (hideDetails) tr("A countdown reached zero") else text.body,
@@ -211,8 +247,14 @@ object ReminderScheduler {
             }
         }
 
-        candidates.sortBy { it.atMillis }
-        val toSchedule = candidates.take(MAX_ALARMS)
+        val (missed, toSchedule) = synchronized(waitingLock) {
+            val waiting = prefs.getStringSet(KEY_WAITING, null).orEmpty()
+            val (due, ahead) = splitDue(candidates, waiting, nowMillis)
+            val queue = ahead.take(MAX_ALARMS)
+            prefs.edit().putStringSet(KEY_WAITING, queue.map { it.key }.toSet()).apply()
+            due to queue
+        }
+        missed.forEach { ReminderReceiver.show(context, it.key, it.title, it.body, it.channelId) }
 
         val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             alarmManager.canScheduleExactAlarms()
@@ -221,7 +263,7 @@ object ReminderScheduler {
         toSchedule.forEachIndexed { index, occ ->
             val requestCode = index + 1
             val intent = Intent(context, ReminderReceiver::class.java).apply {
-                putExtra(EXTRA_NOTIF_ID, requestCode)
+                putExtra(EXTRA_KEY, occ.key)
                 putExtra(EXTRA_TITLE, occ.title)
                 putExtra(EXTRA_BODY, occ.body)
                 putExtra(EXTRA_CHANNEL, occ.channelId)
@@ -303,7 +345,7 @@ object ReminderScheduler {
 
     private fun computeOccasions(
         moment: Moment,
-        nowMillis: Long,
+        fromMillis: Long,
         hideDetails: Boolean,
         display: DisplayConfig
     ): List<ScheduledOccurrence> {
@@ -313,7 +355,7 @@ object ReminderScheduler {
             val at = Calendar.getInstance()
             at.set(day.y, day.m - 1, day.d, hour, minute, 0)
             at.set(Calendar.MILLISECOND, 0)
-            if (at.timeInMillis <= nowMillis) return@mapNotNull null
+            if (at.timeInMillis < fromMillis) return@mapNotNull null
             val generic = tr("You have a reminder")
             val text = display.alertText(
                 moment,
@@ -322,6 +364,7 @@ object ReminderScheduler {
                 celebrate = occasion.daysAhead == 0
             )
             ScheduledOccurrence(
+                "${moment.id}|occasion${occasion.daysAhead}",
                 at.timeInMillis,
                 if (hideDetails) "Since" else text.title,
                 if (hideDetails) generic else text.body
@@ -331,7 +374,7 @@ object ReminderScheduler {
 
     private fun computeRecurringOccurrences(
         moment: Moment,
-        nowMillis: Long,
+        fromMillis: Long,
         maxCount: Int,
         hideDetails: Boolean,
         display: DisplayConfig
@@ -353,7 +396,7 @@ object ReminderScheduler {
             val check = cal.clone() as Calendar
             check.add(Calendar.DAY_OF_YEAR, i)
             val atMillis = check.timeInMillis
-            if (atMillis <= nowMillis) continue
+            if (atMillis < fromMillis) continue
 
             val ymd = Ymd(
                 check.get(Calendar.YEAR),
@@ -380,7 +423,7 @@ object ReminderScheduler {
                 )
                 val title = if (hideDetails) "Since" else text.title
                 val body = if (hideDetails) generic else text.body
-                out.add(ScheduledOccurrence(atMillis, title, body))
+                out.add(ScheduledOccurrence("${moment.id}|recurring", atMillis, title, body))
             }
         }
         return out
@@ -388,7 +431,7 @@ object ReminderScheduler {
 
     private fun computeMilestoneOccurrences(
         moment: Moment,
-        nowMillis: Long,
+        fromMillis: Long,
         hideDetails: Boolean,
         display: DisplayConfig
     ): List<ScheduledOccurrence> {
@@ -402,7 +445,7 @@ object ReminderScheduler {
             cal.set(targetDate.y, targetDate.m - 1, targetDate.d, hour, minute, 0)
             cal.set(Calendar.MILLISECOND, 0)
             val atMillis = cal.timeInMillis
-            if (atMillis <= nowMillis) continue
+            if (atMillis < fromMillis) continue
 
             val generic = tr("You reached a milestone!")
             val text = display.alertText(
@@ -417,7 +460,7 @@ object ReminderScheduler {
             )
             val title = if (hideDetails) "Since" else text.title
             val body = if (hideDetails) generic else text.body
-            out.add(ScheduledOccurrence(atMillis, title, body))
+            out.add(ScheduledOccurrence("${moment.id}|milestone$days", atMillis, title, body))
         }
         return out
     }

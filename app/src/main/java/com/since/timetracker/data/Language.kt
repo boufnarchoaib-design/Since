@@ -5,6 +5,18 @@ import java.util.Locale
 /** The app's text follows the phone's language: Arabic when it is set to Arabic, otherwise English. */
 val isArabic: Boolean get() = Locale.getDefault().language == "ar"
 
+/** The phone's language, but Arabic keeps the digits 0 to 9. Use it for every number and date. */
+val numberLocale: Locale
+    get() = Locale.getDefault().let {
+        if (it.language != "ar") it
+        else Locale.Builder().setLocale(it).setUnicodeLocaleKeyword("nu", "latn").build()
+    }
+
+/** For text from Android that already has Arabic digits in it. */
+fun westernDigits(text: CharSequence): CharSequence =
+    if (text.none { it in '\u0660'..'\u0669' }) text
+    else text.map { if (it in '\u0660'..'\u0669') '0' + (it - '\u0660') else it }.joinToString("")
+
 private val PLACEHOLDER = Regex("\\{(\\d)\\}")
 
 /**

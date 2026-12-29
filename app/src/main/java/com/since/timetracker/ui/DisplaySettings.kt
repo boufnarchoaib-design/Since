@@ -25,9 +25,9 @@ import com.since.timetracker.data.DateMath
 import com.since.timetracker.data.DisplayConfig
 import com.since.timetracker.data.LockCounter
 import com.since.timetracker.data.Moment
+import com.since.timetracker.data.numberLocale
 import com.since.timetracker.data.tr
 import com.since.timetracker.ui.theme.SinceTheme
-import java.util.Locale
 
 /** Chooses what the lock screen and the reminders show. [sample] is only used for the previews. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -173,5 +173,5 @@ private fun PreviewBox(content: @Composable () -> Unit) {
 
 private fun clockText(millis: Long): String {
     val seconds = millis / 1000
-    return "%d:%02d:%02d".format(Locale.getDefault(), seconds / 3600, seconds / 60 % 60, seconds % 60)
+    return "%d:%02d:%02d".format(numberLocale, seconds / 3600, seconds / 60 % 60, seconds % 60)
 }

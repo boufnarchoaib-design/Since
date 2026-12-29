@@ -24,6 +24,7 @@
 - **Photos and journal notes** for each date
 - **Countdowns** with a progress ring and an alert when they reach zero
 - **Home screen widget** for pinned dates
+- **Floating island** around the front camera that counts for one date over other apps, with adjustable place and size
 - **Lock screen widget** for up to three dates, or an ongoing notification on phones without lock screen widgets
 - **Choose what shows** on the lock screen and in reminders: emoji, title, date, counter or message, for all dates or one at a time
 - **Share cards** as an image or text
@@ -41,7 +42,7 @@ No account and no tracking. Your dates stay on your phone; the app only goes onl
 2. Open it and allow the install when Android asks.
 3. For reminders, open a date, then **Notification settings > Allow notifications**.
 
-The app then checks for updates once a day. You can turn this off in **Settings > Updates**.
+The app then checks for updates once a day. You can turn this off in **Settings > About and updates**.
 
 > **Coming from a version before 1.2.0?** It can't be updated in place. In the old app use **Settings > Download .json**, uninstall it, install the new one, then import the file. Uninstalling without a backup deletes your dates.
 

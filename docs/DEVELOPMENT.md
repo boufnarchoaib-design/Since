@@ -16,7 +16,7 @@ The APK is written to `app/build/outputs/apk/debug/`. GitHub Actions runs the sa
 
 ## Debug tools
 
-Debug builds install next to the release app and keep separate data. **Settings > Debug** can add sample dates, send a test reminder, and refill or count the scheduled reminders. Logcat tags: `SinceReminders`, `StrictMode`.
+Debug builds install next to the release app and keep separate data. **Settings > About and updates** can add sample dates, send a test reminder, and refill or count the scheduled reminders. Logcat tags: `SinceReminders`, `StrictMode`.
 
 ## Release
 

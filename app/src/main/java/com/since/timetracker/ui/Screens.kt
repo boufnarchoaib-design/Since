@@ -2,7 +2,23 @@ package com.since.timetracker.ui
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Context
+import android.content.res.Configuration
+import android.view.ContextThemeWrapper
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -92,10 +108,10 @@ import com.since.timetracker.data.Occasions
 import com.since.timetracker.data.PhotoItem
 import com.since.timetracker.data.PrivacyConfig
 import com.since.timetracker.data.SortMode
-import com.since.timetracker.data.ThemeMode
 import com.since.timetracker.data.TimeUnitName
 import com.since.timetracker.data.Ymd
 import com.since.timetracker.data.isArabic
+import com.since.timetracker.data.numberLocale
 import com.since.timetracker.data.tr
 import com.since.timetracker.lockscreen.LockScreenUpdater
 import com.since.timetracker.ui.theme.SinceColors
@@ -130,32 +146,87 @@ fun SinceBackground(content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * Shows one of Android's date or time pickers with the digits 0 to 9. They take the digits partly from
+ * their context and partly from the default language at the moment they are built.
+ */
+private fun showPicker(context: Context, build: (Context) -> android.app.Dialog) {
+    val themed = ContextThemeWrapper(context, R.style.Theme_Since)
+    themed.applyOverrideConfiguration(Configuration().apply { setLocale(numberLocale) })
+    val before = Locale.getDefault()
+    Locale.setDefault(numberLocale)
+    try {
+        build(themed).show()
+    } finally {
+        Locale.setDefault(before)
+    }
+}
+
 /** Extra space between letters would break the joined letters of Arabic. */
 internal fun latinSpacing(value: TextUnit): TextUnit = if (isArabic) 0.sp else value
-
-internal val backArrow: String get() = if (isArabic) "→" else "←"
 
 /** Readable text colour on the accent gradient, which is pale in dark theme and deep in light theme. */
 private fun onAccent(c: SinceColors) = if (c.isDark) Color(0xFF0A0A0C) else Color.White
 
+/** [label] is read aloud, since the icon has no text. */
 @Composable
 internal fun SinceIconButton(
+    @DrawableRes icon: Int,
     label: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    active: Boolean = false
 ) {
     val c = SinceTheme.colors
+    val shape = RoundedCornerShape(14.dp)
+    val tint by animateColorAsState(if (active) c.accent else c.text, label = "icon")
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(c.card)
-            .border(1.dp, c.border, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .size(44.dp)
+            .pressable(shape, onClick)
+            .background(if (active) c.accent.copy(alpha = 0.14f) else c.card)
+            .border(1.dp, if (active) c.accent else c.border, shape)
     ) {
-        Text(text = label, color = c.text, fontSize = 17.sp)
+        Icon(painterResource(icon), contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
     }
+}
+
+@Composable
+internal fun SinceTopBar(title: String, onBack: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SinceIconButton(R.drawable.ic_back, tr("Back"), onBack)
+        Text(
+            text = title,
+            fontFamily = FontFamily.Serif,
+            fontSize = if (title.length > 20) 19.sp else 24.sp,
+            color = SinceTheme.colors.text,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            lineHeight = if (title.length > 20) 23.sp else 30.sp,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp)
+        )
+        Spacer(Modifier.width(44.dp))
+    }
+}
+
+@Composable
+private fun PaneLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text.uppercase(Locale.getDefault()),
+        color = SinceTheme.colors.muted,
+        fontSize = 11.sp,
+        letterSpacing = latinSpacing(1.4.sp),
+        fontWeight = FontWeight.Medium,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -172,6 +243,7 @@ internal fun SincePane(
             .clip(RoundedCornerShape(20.dp))
             .background(c.card)
             .border(1.dp, c.border, RoundedCornerShape(20.dp))
+            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
             .padding(16.dp)
     ) {
         Row(
@@ -181,13 +253,7 @@ internal fun SincePane(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = title.uppercase(Locale.getDefault()),
-                color = c.muted,
-                fontSize = 11.sp,
-                letterSpacing = latinSpacing(1.4.sp),
-                fontWeight = FontWeight.Medium
-            )
+            PaneLabel(title)
             if (trailing != null) trailing()
         }
         content()
@@ -207,7 +273,7 @@ internal fun SinceButton(
     val shape = RoundedCornerShape(14.dp)
     val base = modifier
         .fillMaxWidth()
-        .clip(shape)
+        .pressable(shape, onClick)
         .let { m ->
             if (primary) {
                 m.background(Brush.linearGradient(listOf(c.accent, c.accent2)))
@@ -215,7 +281,6 @@ internal fun SinceButton(
                 m.background(c.card).border(1.dp, c.border, shape)
             }
         }
-        .clickable(onClick = onClick)
         .padding(vertical = if (compact) 10.dp else 13.dp, horizontal = 12.dp)
 
     Box(contentAlignment = Alignment.Center, modifier = base) {
@@ -291,12 +356,13 @@ internal fun Chip(
     small: Boolean = false
 ) {
     val c = SinceTheme.colors
+    val fill by animateColorAsState(if (selected) c.accent.copy(alpha = 0.14f) else c.card, label = "chip")
+    val line by animateColorAsState(if (selected) c.accent else c.border, label = "chip")
     Box(
         modifier = Modifier
-            .clip(CircleShape)
-            .background(if (selected) c.accent.copy(alpha = 0.14f) else c.card)
-            .border(1.dp, if (selected) c.accent else c.border, CircleShape)
-            .clickable(onClick = onClick)
+            .pressable(CircleShape, onClick)
+            .background(fill)
+            .border(1.dp, line, CircleShape)
             .padding(
                 horizontal = if (small) 12.dp else 14.dp,
                 vertical = if (small) 6.dp else 8.dp
@@ -392,7 +458,7 @@ fun HomeScreen(
                         fontSize = 14.sp
                     )
                 }
-                SinceIconButton(label = "⚙︎", onClick = onSettingsClick)
+                SinceIconButton(R.drawable.ic_settings, tr("Settings"), onSettingsClick)
             }
 
             Spacer(Modifier.height(16.dp))
@@ -414,10 +480,9 @@ fun HomeScreen(
                 Box {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
+                            .pressable(RoundedCornerShape(14.dp)) { sortMenuExpanded = true }
                             .background(c.card)
                             .border(1.dp, c.border, RoundedCornerShape(14.dp))
-                            .clickable { sortMenuExpanded = true }
                             .padding(horizontal = 14.dp, vertical = 16.dp)
                     ) {
                         Text(
@@ -502,7 +567,11 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(filtered, key = { it.id }) { moment ->
-                        MomentCard(moment = moment, onClick = { onOpenMoment(moment) })
+                        MomentCard(
+                            moment = moment,
+                            onClick = { onOpenMoment(moment) },
+                            modifier = Modifier.animateItem()
+                        )
                     }
                 }
             }
@@ -516,28 +585,26 @@ fun HomeScreen(
                 .navigationBarsPadding()
                 .padding(end = 20.dp, bottom = 22.dp)
                 .size(62.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .pressable(RoundedCornerShape(22.dp), onAddClick)
                 .background(Brush.linearGradient(listOf(c.accent, c.accent2)))
-                .clickable(onClick = onAddClick)
         ) {
-            Text("+", color = onAccent(c), fontSize = 30.sp, fontWeight = FontWeight.Light)
+            Icon(painterResource(R.drawable.ic_add), tr("New date"), tint = onAccent(c), modifier = Modifier.size(28.dp))
         }
     }
 }
 
 @Composable
-private fun MomentCard(moment: Moment, onClick: () -> Unit) {
+private fun MomentCard(moment: Moment, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = SinceTheme.colors
     val diff = remember(moment.date) { DateMath.calc(moment.date) }
     val shape = RoundedCornerShape(24.dp)
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
+            .pressable(shape, onClick)
             .background(Brush.linearGradient(listOf(c.card, Color.Transparent)))
             .border(1.dp, c.border, shape)
-            .clickable(onClick = onClick)
             .padding(16.dp)
     ) {
         Row(
@@ -574,9 +641,16 @@ private fun MomentCard(moment: Moment, onClick: () -> Unit) {
                     }
                 }
                 Text(
-                    text = "${DateMath.formatDate(moment.date)} · ${DateMath.headText(diff)}",
+                    text = DateMath.formatDate(moment.date),
                     color = c.muted,
                     fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = DateMath.headText(diff),
+                    color = c.muted,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -611,6 +685,8 @@ fun DetailScreen(
     onTogglePin: () -> Unit,
     lockNotification: Boolean,
     onToggleLockScreen: () -> Unit,
+    onIsland: Boolean,
+    onToggleIsland: () -> Unit,
     privacy: PrivacyConfig,
     onTogglePrivate: () -> Unit,
     sharedDisplay: DisplayConfig,
@@ -633,6 +709,7 @@ fun DetailScreen(
 
     var secondTick by remember { mutableIntStateOf(0) }
     var confirmDelete by remember(moment.id) { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showMilestoneDialog by rememberSaveable { mutableStateOf(false) }
     var milestoneInput by rememberSaveable { mutableStateOf("") }
@@ -686,11 +763,16 @@ fun DetailScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SinceIconButton(label = backArrow, onClick = onBack)
+            SinceIconButton(R.drawable.ic_back, tr("Back"), onBack)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SinceIconButton(label = "↗", onClick = { showShareDialog = true })
-                SinceIconButton(label = if (moment.pinned) "📌" else "📍", onClick = onTogglePin)
-                SinceIconButton(label = "✎", onClick = onEdit)
+                SinceIconButton(R.drawable.ic_share, tr("Share"), { showShareDialog = true })
+                SinceIconButton(
+                    icon = R.drawable.ic_pin,
+                    label = if (moment.pinned) tr("Unpin") else tr("Pin"),
+                    onClick = onTogglePin,
+                    active = moment.pinned
+                )
+                SinceIconButton(R.drawable.ic_edit, tr("Edit date"), onEdit)
             }
         }
 
@@ -753,11 +835,18 @@ fun DetailScreen(
                     .clickable(onClick = onCycleCounterMode)
                     .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                Text(
-                    text = heroText,
+                AnimatedContent(
+                    targetState = counterMode to heroText,
+                    transitionSpec = {
+                        (slideInVertically { it / 3 } + fadeIn()).togetherWith(slideOutVertically { -it / 3 } + fadeOut())
+                            .using(SizeTransform(clip = false))
+                    },
+                    label = "counter"
+                ) { (mode, value) -> Text(
+                    text = value,
                     fontSize = when {
-                        counterMode == CounterDisplayMode.YMD -> 44.sp
-                        heroText.length > 6 -> 48.sp
+                        mode == CounterDisplayMode.YMD -> 44.sp
+                        value.length > 6 -> 48.sp
                         else -> 64.sp
                     },
                     fontWeight = FontWeight.ExtraLight,
@@ -767,7 +856,7 @@ fun DetailScreen(
                         brush = Brush.linearGradient(listOf(c.accent, c.accent2)),
                         fontFeatureSettings = "tnum"
                     )
-                )
+                ) }
                 Text(
                     text = "$timeOnly · $heroUnit",
                     color = c.muted,
@@ -823,282 +912,304 @@ fun DetailScreen(
 
         Spacer(Modifier.height(18.dp))
 
-        SincePane(title = tr("Original date")) {
-            Text(
-                text = DateMath.formatDate(moment.date) +
-                    if (moment.category.isNotBlank()) " · ${tr(moment.category)}" else "",
-                color = c.text,
-                fontSize = 14.sp
-            )
-        }
-
-        SincePane(title = tr("Next anniversary")) {
-            val annText = when {
-                ann.future -> tr("Event date in {0}", DateMath.plural(ann.daysLeft, TimeUnitName.DAY))
-                ann.daysLeft == 0 -> tr("Today — {0} anniversary 🎉", DateMath.ordinal(ann.age))
-                else -> tr(
-                    "{0} · {1} anniversary in {2}",
-                    DateMath.formatDate(ann.date),
-                    DateMath.ordinal(ann.age),
-                    DateMath.plural(ann.daysLeft, TimeUnitName.DAY)
-                )
-            }
-            Text(text = annText, color = c.text, fontSize = 14.sp)
-        }
-
-        SincePane(
-            title = tr("Milestones"),
-            trailing = {
-                Text(
-                    text = tr("+ Custom"),
-                    color = c.accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable {
-                        milestoneInput = ""
-                        showMilestoneDialog = true
-                    }
-                )
-            }
-        ) {
-            milestones.forEachIndexed { idx, m ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+        SinceTabs(listOf(tr("Overview"), tr("Memories"), tr("Options")), tab, onSelect = { tab = it })
+        Spacer(Modifier.height(14.dp))
+        TabSlide(tab) { page ->
+            Column(Modifier.fillMaxWidth()) {
+                if (page == 0) {
+                    SincePane(title = tr("Original date")) {
                         Text(
-                            text = DateMath.plural(m.days, TimeUnitName.DAY),
+                            text = DateMath.formatDate(moment.date) +
+                                if (moment.category.isNotBlank()) " · ${tr(moment.category)}" else "",
                             color = c.text,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
+                            fontSize = 14.sp
                         )
-                        if (m.isCustom) {
-                            Spacer(Modifier.width(6.dp))
+                        HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 10.dp))
+                        PaneLabel(tr("Next anniversary"), Modifier.padding(bottom = 8.dp))
+                        val annText = when {
+                            ann.future -> tr("Event date in {0}", DateMath.plural(ann.daysLeft, TimeUnitName.DAY))
+                            ann.daysLeft == 0 -> tr("Today — {0} anniversary 🎉", DateMath.ordinal(ann.age))
+                            else -> tr(
+                                "{0} · {1} anniversary in {2}",
+                                DateMath.formatDate(ann.date),
+                                DateMath.ordinal(ann.age),
+                                DateMath.plural(ann.daysLeft, TimeUnitName.DAY)
+                            )
+                        }
+                        Text(text = annText, color = c.text, fontSize = 14.sp)
+                    }
+
+                    SincePane(
+                        title = tr("Milestones"),
+                        trailing = {
                             Text(
-                                text = tr("custom"),
+                                text = tr("+ Custom"),
                                 color = c.accent,
-                                fontSize = 10.sp,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(c.accent.copy(alpha = 0.14f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clickable {
+                                    milestoneInput = ""
+                                    showMilestoneDialog = true
+                                }
                             )
                         }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val whenText = when {
-                            m.daysLeft == 0 -> tr("Today 🎉")
-                            m.daysLeft < 0 -> tr("{0} ago", DateMath.plural(-m.daysLeft, TimeUnitName.DAY))
-                            else -> tr("in {0}", DateMath.plural(m.daysLeft, TimeUnitName.DAY))
-                        }
-                        Text(
-                            text = "${DateMath.formatDate(m.date)} · $whenText",
-                            color = c.muted,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.End
-                        )
-                        if (m.isCustom) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "×",
-                                color = c.danger,
-                                fontSize = 16.sp,
+                    ) {
+                        milestones.forEachIndexed { idx, m ->
+                            Row(
                                 modifier = Modifier
-                                    .clickable { onRemoveCustomMilestone(m.days) }
-                                    .padding(horizontal = 4.dp)
-                            )
-                        }
-                    }
-                }
-                if (idx < milestones.lastIndex) {
-                    HorizontalDivider(color = c.border)
-                }
-            }
-        }
-
-        if (moment.description.isNotBlank()) {
-            SincePane(title = tr("Story")) {
-                Text(text = moment.description, color = c.text, fontSize = 14.sp, lineHeight = 22.sp)
-            }
-        }
-
-        // Photos pane
-        SincePane(
-            title = tr("Photos"),
-            trailing = {
-                Text(
-                    text = tr("+ Add photo"),
-                    color = c.accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable(onClick = onAddPhoto)
-                )
-            }
-        ) {
-            if (moment.photos.isEmpty()) {
-                Text(
-                    text = tr("No photos yet. Attach a memory to keep with this date."),
-                    color = c.muted,
-                    fontSize = 13.sp
-                )
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    moment.photos.forEach { photo ->
-                        val bmp = remember(photo.fileName) {
-                            MediaStorage.loadBitmap(context, photo.fileName, 400)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(92.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(c.bg2)
-                                .border(1.dp, c.border, RoundedCornerShape(16.dp))
-                                .clickable { viewingPhoto = photo }
-                        ) {
-                            if (bmp != null) {
-                                Image(
-                                    bitmap = bmp.asImageBitmap(),
-                                    contentDescription = tr("Moment photo"),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Text(
-                                    "🖼",
-                                    fontSize = 24.sp,
-                                    modifier = Modifier.align(Alignment.Center)
-                                )
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = DateMath.plural(m.days, TimeUnitName.DAY),
+                                        color = c.text,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    if (m.isCustom) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = tr("custom"),
+                                            color = c.accent,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(c.accent.copy(alpha = 0.14f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val whenText = when {
+                                        m.daysLeft == 0 -> tr("Today 🎉")
+                                        m.daysLeft < 0 -> tr("{0} ago", DateMath.plural(-m.daysLeft, TimeUnitName.DAY))
+                                        else -> tr("in {0}", DateMath.plural(m.daysLeft, TimeUnitName.DAY))
+                                    }
+                                    Text(
+                                        text = "${DateMath.formatDate(m.date)} · $whenText",
+                                        color = c.muted,
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.End
+                                    )
+                                    if (m.isCustom) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "×",
+                                            color = c.danger,
+                                            fontSize = 16.sp,
+                                            modifier = Modifier
+                                                .clickable { onRemoveCustomMilestone(m.days) }
+                                                .padding(horizontal = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (idx < milestones.lastIndex) {
+                                HorizontalDivider(color = c.border)
                             }
                         }
                     }
                 }
-            }
-        }
-
-        // Timestamped journal notes pane
-        SincePane(
-            title = tr("Journal notes"),
-            trailing = {
-                Text(
-                    text = tr("+ Add note"),
-                    color = c.accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable {
-                        noteInput = ""
-                        showNoteDialog = true
+                if (page == 1) {
+                    if (moment.description.isNotBlank()) {
+                        SincePane(title = tr("Story")) {
+                            Text(text = moment.description, color = c.text, fontSize = 14.sp, lineHeight = 22.sp)
+                        }
                     }
-                )
-            }
-        ) {
-            if (moment.journal.isEmpty()) {
-                Text(
-                    text = tr("Add timestamped notes as this memory grows."),
-                    color = c.muted,
-                    fontSize = 13.sp
-                )
-            } else {
-                moment.journal.sortedByDescending { it.timestamp }.forEachIndexed { idx, note ->
-                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+
+                    // Photos pane
+                    SincePane(
+                        title = tr("Photos"),
+                        trailing = {
                             Text(
-                                text = DateMath.formatTimestamp(note.timestamp),
-                                color = c.muted,
-                                fontSize = 11.sp
-                            )
-                            Text(
-                                text = tr("Delete"),
-                                color = c.danger,
-                                fontSize = 11.sp,
-                                modifier = Modifier.clickable { onDeleteNote(note.id) }
+                                text = tr("+ Add photo"),
+                                color = c.accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clickable(onClick = onAddPhoto)
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = note.text,
-                            color = c.text,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp
+                    ) {
+                        if (moment.photos.isEmpty()) {
+                            Text(
+                                text = tr("No photos yet. Attach a memory to keep with this date."),
+                                color = c.muted,
+                                fontSize = 13.sp
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                moment.photos.forEach { photo ->
+                                    val bmp = remember(photo.fileName) {
+                                        MediaStorage.loadBitmap(context, photo.fileName, 400)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(92.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(c.bg2)
+                                            .border(1.dp, c.border, RoundedCornerShape(16.dp))
+                                            .clickable { viewingPhoto = photo }
+                                    ) {
+                                        if (bmp != null) {
+                                            Image(
+                                                bitmap = bmp.asImageBitmap(),
+                                                contentDescription = tr("Moment photo"),
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Text(
+                                                "🖼",
+                                                fontSize = 24.sp,
+                                                modifier = Modifier.align(Alignment.Center)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Timestamped journal notes pane
+                    SincePane(
+                        title = tr("Journal notes"),
+                        trailing = {
+                            Text(
+                                text = tr("+ Add note"),
+                                color = c.accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clickable {
+                                    noteInput = ""
+                                    showNoteDialog = true
+                                }
+                            )
+                        }
+                    ) {
+                        if (moment.journal.isEmpty()) {
+                            Text(
+                                text = tr("Add timestamped notes as this memory grows."),
+                                color = c.muted,
+                                fontSize = 13.sp
+                            )
+                        } else {
+                            moment.journal.sortedByDescending { it.timestamp }.forEachIndexed { idx, note ->
+                                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = DateMath.formatTimestamp(note.timestamp),
+                                            color = c.muted,
+                                            fontSize = 11.sp
+                                        )
+                                        Text(
+                                            text = tr("Delete"),
+                                            color = c.danger,
+                                            fontSize = 11.sp,
+                                            modifier = Modifier.clickable { onDeleteNote(note.id) }
+                                        )
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = note.text,
+                                        color = c.text,
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp
+                                    )
+                                }
+                                if (idx < moment.journal.lastIndex) {
+                                    HorizontalDivider(color = c.border)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (page == 2) {
+                    SincePane(title = tr("Notifications")) {
+                        Text(text = moment.notif.summary(), color = c.text, fontSize = 14.sp)
+                        Spacer(Modifier.height(10.dp))
+                        SinceButton(text = tr("Notification settings"), onClick = onOpenNotifications)
+                    }
+
+                    SincePane(title = tr("Lock screen")) {
+                        SinceSwitchRow(
+                            title = tr("Show on lock screen"),
+                            subtitle = if (moment.lockScreen && moment.isPrivate && privacy.hideOnLockScreen) {
+                                tr("Hidden for now because this date is private")
+                            } else {
+                                tr("Up to {0} dates", LockScreenUpdater.MAX_DATES)
+                            },
+                            checked = moment.lockScreen,
+                            onCheckedChange = { onToggleLockScreen() }
+                        )
+                        if (moment.lockScreen) {
+                            Spacer(Modifier.height(6.dp))
+                            HorizontalDivider(color = c.border)
+                            Spacer(Modifier.height(10.dp))
+                            LockScreenOptions(lockNotification, onLockNotificationChange)
+                        }
+                    }
+
+                    SincePane(title = tr("Floating island")) {
+                        SinceSwitchRow(
+                            title = tr("Show on the floating island"),
+                            subtitle = if (onIsland && moment.isPrivate && privacy.hideInWidget) {
+                                tr("Hidden for now because this date is private")
+                            } else {
+                                tr("A counter around the front camera, over other apps. One date at a time; place and size are in Settings")
+                            },
+                            checked = onIsland,
+                            onCheckedChange = { onToggleIsland() }
                         )
                     }
-                    if (idx < moment.journal.lastIndex) {
-                        HorizontalDivider(color = c.border)
+
+                    SincePane(title = tr("This date\u2019s look")) {
+                        SinceSwitchRow(
+                            title = tr("Its own display choices"),
+                            subtitle = tr("For the lock screen and reminders, instead of the ones in Settings"),
+                            checked = moment.display != null,
+                            onCheckedChange = { onDisplayChange(if (it) sharedDisplay else null) }
+                        )
                     }
+                    moment.display?.let {
+                        DisplayPanes(
+                            display = it,
+                            sample = moment,
+                            hideDetails = hideDetails,
+                            onChange = onDisplayChange
+                        )
+                    }
+
+                    SincePane(title = tr("Privacy")) {
+                        SinceSwitchRow(
+                            title = tr("Private"),
+                            subtitle = privacy.summary(),
+                            checked = moment.isPrivate,
+                            onCheckedChange = { onTogglePrivate() }
+                        )
+                    }
+
+                    SinceButton(
+                        text = if (confirmDelete) tr("Tap again to delete for good") else tr("Delete"),
+                        danger = true,
+                        onClick = {
+                            if (confirmDelete) onDelete() else confirmDelete = true
+                        }
+                    )
                 }
             }
         }
-
-        SincePane(title = tr("Lock screen")) {
-            SinceSwitchRow(
-                title = tr("Show on lock screen"),
-                subtitle = if (moment.lockScreen && moment.isPrivate && privacy.hideOnLockScreen) {
-                    tr("Hidden for now because this date is private")
-                } else {
-                    tr("Up to {0} dates", LockScreenUpdater.MAX_DATES)
-                },
-                checked = moment.lockScreen,
-                onCheckedChange = { onToggleLockScreen() }
-            )
-            if (moment.lockScreen) {
-                Spacer(Modifier.height(6.dp))
-                HorizontalDivider(color = c.border)
-                Spacer(Modifier.height(10.dp))
-                LockScreenOptions(lockNotification, onLockNotificationChange)
-            }
-        }
-
-        SincePane(title = tr("This date\u2019s look")) {
-            SinceSwitchRow(
-                title = tr("Its own display choices"),
-                subtitle = tr("For the lock screen and reminders, instead of the ones in Settings"),
-                checked = moment.display != null,
-                onCheckedChange = { onDisplayChange(if (it) sharedDisplay else null) }
-            )
-        }
-        moment.display?.let {
-            DisplayPanes(
-                display = it,
-                sample = moment,
-                hideDetails = hideDetails,
-                onChange = onDisplayChange
-            )
-        }
-
-        SincePane(title = tr("Privacy")) {
-            SinceSwitchRow(
-                title = tr("Private"),
-                subtitle = privacy.summary(),
-                checked = moment.isPrivate,
-                onCheckedChange = { onTogglePrivate() }
-            )
-        }
-
-        SincePane(title = tr("Notifications")) {
-            Text(text = moment.notif.summary(), color = c.text, fontSize = 14.sp)
-            Spacer(Modifier.height(10.dp))
-            SinceButton(text = tr("Notification settings"), onClick = onOpenNotifications)
-        }
-
-        SinceButton(
-            text = if (confirmDelete) tr("Tap again to delete for good") else tr("Delete"),
-            danger = true,
-            onClick = {
-                if (confirmDelete) onDelete() else confirmDelete = true
-            }
-        )
     }
 
     // Share options dialog
@@ -1276,7 +1387,7 @@ fun DetailScreen(
 
 private fun PrivacyConfig.summary(): String {
     val places = listOfNotNull(
-        tr("the widget").takeIf { hideInWidget },
+        tr("the widget and island").takeIf { hideInWidget },
         tr("the lock screen").takeIf { hideOnLockScreen },
         tr("notifications").takeIf { hideInNotifications }
     )
@@ -1288,7 +1399,7 @@ private fun PrivacyConfig.summary(): String {
 
 /** How chosen dates reach the lock screen: the widget where it works, or an ongoing notification. */
 @Composable
-private fun LockScreenOptions(notification: Boolean, onNotificationChange: (Boolean) -> Unit) {
+internal fun LockScreenOptions(notification: Boolean, onNotificationChange: (Boolean) -> Unit) {
     val c = SinceTheme.colors
     val context = LocalContext.current
     val widgetsLikely = remember { LockScreenUpdater.widgetsLikelySupported(context) }
@@ -1335,15 +1446,17 @@ fun FormScreen(
             val ymd = DateMath.parse(date)
             cal.set(ymd.y, ymd.m - 1, ymd.d)
         }
-        DatePickerDialog(
-            context,
-            { _, year, month, day ->
-                date = Ymd(year, month + 1, day).toIso()
-            },
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH),
-            cal.get(Calendar.DAY_OF_MONTH)
-        ).show()
+        showPicker(context) {
+            DatePickerDialog(
+                it,
+                { _, year, month, day ->
+                    date = Ymd(year, month + 1, day).toIso()
+                },
+                cal.get(Calendar.YEAR),
+                cal.get(Calendar.MONTH),
+                cal.get(Calendar.DAY_OF_MONTH)
+            )
+        }
     }
 
     Column(
@@ -1361,14 +1474,14 @@ fun FormScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SinceIconButton(label = backArrow, onClick = onBack)
+            SinceIconButton(R.drawable.ic_back, tr("Back"), onBack)
             Text(
                 text = if (existing != null) tr("Edit date") else tr("New date"),
                 fontFamily = FontFamily.Serif,
                 fontSize = 24.sp,
                 color = c.text
             )
-            Spacer(Modifier.width(40.dp))
+            Spacer(Modifier.width(44.dp))
         }
 
         Spacer(Modifier.height(18.dp))
@@ -1532,15 +1645,17 @@ fun NotificationScreen(
 
     fun openTimePicker() {
         val (h, m) = DateMath.parseTime(time)
-        TimePickerDialog(
-            context,
-            { _, hour, minute ->
-                time = "%02d:%02d".format(Locale.US, hour, minute)
-            },
-            h,
-            m,
-            true
-        ).show()
+        showPicker(context) {
+            TimePickerDialog(
+                it,
+                { _, hour, minute ->
+                    time = "%02d:%02d".format(Locale.US, hour, minute)
+                },
+                h,
+                m,
+                true
+            )
+        }
     }
 
     Column(
@@ -1558,14 +1673,14 @@ fun NotificationScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SinceIconButton(label = backArrow, onClick = onBack)
+            SinceIconButton(R.drawable.ic_back, tr("Back"), onBack)
             Text(
                 text = tr("Notifications"),
                 fontFamily = FontFamily.Serif,
                 fontSize = 24.sp,
                 color = c.text
             )
-            Spacer(Modifier.width(40.dp))
+            Spacer(Modifier.width(44.dp))
         }
         Spacer(Modifier.height(4.dp))
         Text(text = moment.title, color = c.muted, fontSize = 14.sp)
@@ -1796,279 +1911,11 @@ fun NotificationScreen(
 }
 
 @Composable
-fun SettingsScreen(
-    themeMode: ThemeMode,
-    appLock: AppLockConfig,
-    canUseBiometric: Boolean,
-    onThemeChange: (ThemeMode) -> Unit,
-    onToggleAppLock: (Boolean) -> Unit,
-    onToggleBiometric: (Boolean) -> Unit,
-    onToggleHideNotifDetails: (Boolean) -> Unit,
-    lockScreenDates: List<Moment>,
-    lockNotification: Boolean,
-    onLockNotificationChange: (Boolean) -> Unit,
-    onChangePin: () -> Unit,
-    onSecurityQuestions: () -> Unit,
-    privacy: PrivacyConfig,
-    onPrivacyChange: (PrivacyConfig) -> Unit,
-    display: DisplayConfig,
-    onDisplayChange: (DisplayConfig) -> Unit,
-    reminderDefaults: NotifConfig,
-    onSaveSettingsFile: () -> Unit,
-    onShareSettings: () -> Unit,
-    onImportSettings: () -> Unit,
-    onBack: () -> Unit,
-    onCopyBackup: () -> Unit,
-    onExportFile: () -> Unit,
-    onImportFile: () -> Unit,
-    onRestoreText: (String) -> Unit,
-    backup: @Composable () -> Unit,
-    language: @Composable () -> Unit,
-    updates: @Composable () -> Unit = {},
-    debugTools: @Composable () -> Unit = {}
-) {
-    BackHandler(onBack = onBack)
-    val c = SinceTheme.colors
-    var pasteText by remember { mutableStateOf("") }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 48.dp)
-    ) {
-        Spacer(Modifier.height(14.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SinceIconButton(label = backArrow, onClick = onBack)
-            Text(
-                text = tr("Settings"),
-                fontFamily = FontFamily.Serif,
-                fontSize = 24.sp,
-                color = c.text
-            )
-            Spacer(Modifier.width(40.dp))
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        SincePane(title = tr("App lock")) {
-            SinceSwitchRow(
-                title = tr("Require lock to open Since"),
-                subtitle = if (canUseBiometric) tr("Protect your dates with a 4-digit PIN or fingerprint")
-                else tr("Protect your dates with a 4-digit PIN"),
-                checked = appLock.enabled,
-                onCheckedChange = onToggleAppLock
-            )
-            if (appLock.enabled) {
-                if (canUseBiometric) {
-                    Spacer(Modifier.height(6.dp))
-                    HorizontalDivider(color = c.border)
-                    Spacer(Modifier.height(6.dp))
-                    SinceSwitchRow(
-                        title = tr("Use fingerprint / biometrics"),
-                        checked = appLock.useBiometric,
-                        onCheckedChange = onToggleBiometric
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                HorizontalDivider(color = c.border)
-                Spacer(Modifier.height(6.dp))
-                SinceSwitchRow(
-                    title = tr("Hide details in notifications"),
-                    subtitle = tr("Also hides titles in widgets and on the lock screen"),
-                    checked = appLock.hideNotifDetails,
-                    onCheckedChange = onToggleHideNotifDetails
-                )
-                Spacer(Modifier.height(10.dp))
-                SinceButton(
-                    text = if (appLock.hasPin) tr("Change 4-digit PIN") else tr("Set 4-digit PIN"),
-                    compact = true,
-                    onClick = onChangePin
-                )
-                if (appLock.hasPin) {
-                    Spacer(Modifier.height(8.dp))
-                    SinceButton(
-                        text = if (appLock.questions.isEmpty()) tr("Set security questions") else tr("Change security questions"),
-                        compact = true,
-                        onClick = onSecurityQuestions
-                    )
-                    if (appLock.questions.isEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(tr("Lets you reset a forgotten PIN."), color = c.muted, fontSize = 12.sp)
-                    }
-                }
-            }
-        }
-
-        SincePane(title = tr("Lock screen")) {
-            Text(
-                text = if (lockScreenDates.isEmpty()) {
-                    tr("No dates chosen. Open a date and turn on Show on lock screen.")
-                } else {
-                    lockScreenDates.joinToString("\n") {
-                        val hidden = it.isPrivate && privacy.hideOnLockScreen
-                        "${it.icon} ${it.title}" + if (hidden) " " + tr("(private, hidden)") else ""
-                    }
-                },
-                color = c.text,
-                fontSize = 14.sp,
-                lineHeight = 22.sp
-            )
-            Spacer(Modifier.height(10.dp))
-            LockScreenOptions(lockNotification, onLockNotificationChange)
-        }
-
-        val sample = remember(lockScreenDates) {
-            lockScreenDates.firstOrNull()
-                ?: Moment(title = tr("Trip to Rome"), date = DateMath.dateAfterDays(DateMath.today().toIso(), -432).toIso(), icon = "✈️")
-        }
-        DisplayPanes(
-            display = display,
-            sample = sample,
-            hideDetails = appLock.enabled && appLock.hideNotifDetails,
-            onChange = onDisplayChange,
-            footnote = tr("Dates with their own look, set on the date\u2019s page, don\u2019t follow these.")
-        )
-
-        SincePane(title = tr("Private dates")) {
-            Text(
-                text = tr("Mark a date as private on its page. Choose where private dates are hidden."),
-                color = c.muted,
-                fontSize = 13.sp,
-                lineHeight = 18.sp
-            )
-            Spacer(Modifier.height(8.dp))
-            SinceSwitchRow(
-                title = tr("Home screen widget"),
-                checked = privacy.hideInWidget,
-                onCheckedChange = { onPrivacyChange(privacy.copy(hideInWidget = it)) }
-            )
-            SinceSwitchRow(
-                title = tr("Lock screen"),
-                checked = privacy.hideOnLockScreen,
-                onCheckedChange = { onPrivacyChange(privacy.copy(hideOnLockScreen = it)) }
-            )
-            SinceSwitchRow(
-                title = tr("Notifications"),
-                subtitle = tr("Reminders still arrive, without the title or message"),
-                checked = privacy.hideInNotifications,
-                onCheckedChange = { onPrivacyChange(privacy.copy(hideInNotifications = it)) }
-            )
-        }
-
-        SincePane(title = tr("Share settings")) {
-            Text(
-                text = tr("A file with your theme, sorting, display choices and reminder settings for new dates. It never contains your dates, PIN or security answers."),
-                color = c.text,
-                fontSize = 14.sp
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = tr("New dates start with: {0}", reminderDefaults.summary()),
-                color = c.muted,
-                fontSize = 13.sp
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SinceButton(text = tr("Share"), compact = true, onClick = onShareSettings, modifier = Modifier.weight(1f))
-                SinceButton(text = tr("Save file"), compact = true, onClick = onSaveSettingsFile, modifier = Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(8.dp))
-            SinceButton(text = tr("Import settings"), compact = true, onClick = onImportSettings)
-        }
-
-        SincePane(title = tr("Export")) {
-            Text(
-                text = tr("Save all dates, custom milestones, journal notes and settings as JSON. Photos are only included in the downloaded file, not in copied text."),
-                color = c.text,
-                fontSize = 14.sp
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SinceButton(
-                    text = tr("Copy backup"),
-                    compact = true,
-                    onClick = onCopyBackup,
-                    modifier = Modifier.weight(1f)
-                )
-                SinceButton(
-                    text = tr("Download .json"),
-                    compact = true,
-                    onClick = onExportFile,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        SincePane(title = tr("Restore")) {
-            Text(
-                text = tr("Import a backup file or paste backup text below. Existing entries with the same id are updated."),
-                color = c.text,
-                fontSize = 14.sp
-            )
-            Spacer(Modifier.height(10.dp))
-            SinceButton(text = tr("Import .json"), compact = true, onClick = onImportFile)
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = pasteText,
-                onValueChange = { pasteText = it },
-                placeholder = { Text(tr("Paste backup here")) },
-                minLines = 4,
-                shape = RoundedCornerShape(14.dp),
-                colors = sinceTextFieldColors(),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(10.dp))
-            SinceButton(
-                text = tr("Restore text"),
-                primary = true,
-                onClick = { onRestoreText(pasteText) }
-            )
-        }
-
-        backup()
-
-        SincePane(title = tr("Theme")) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThemeMode.entries.forEach { mode ->
-                    Chip(
-                        label = mode.label,
-                        selected = themeMode == mode,
-                        onClick = { onThemeChange(mode) }
-                    )
-                }
-            }
-        }
-
-        language()
-        updates()
-        debugTools()
-
-        SincePane(title = tr("Privacy")) {
-            Text(
-                text = tr("Your dates stay on this device. No account, no tracking. Since only goes online to check for updates."),
-                color = c.text,
-                fontSize = 14.sp
-            )
-        }
-
-        SincePane(title = tr("Credits")) {
-            Text(text = tr("Made by ch-b_dev"), color = c.text, fontSize = 14.sp)
-        }
-    }
-}
-
-@Composable
 fun SinceToast(message: String?) {
-    if (message == null) return
     val c = SinceTheme.colors
+    // Keeps the text while the message slides away
+    var shown by remember { mutableStateOf("") }
+    if (message != null) shown = message
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -2076,18 +1923,24 @@ fun SinceToast(message: String?) {
             .padding(bottom = 100.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
-        Surface(
-            shape = CircleShape,
-            color = c.bg2,
-            border = BorderStroke(1.dp, c.border),
-            shadowElevation = 6.dp
+        AnimatedVisibility(
+            visible = message != null,
+            enter = slideInVertically(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
+            exit = slideOutVertically { it / 2 } + fadeOut()
         ) {
-            Text(
-                text = message,
-                color = c.text,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-            )
+            Surface(
+                shape = CircleShape,
+                color = c.bg2,
+                border = BorderStroke(1.dp, c.border),
+                shadowElevation = 6.dp
+            ) {
+                Text(
+                    text = shown,
+                    color = c.text,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            }
         }
     }
 }

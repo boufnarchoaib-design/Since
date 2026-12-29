@@ -24,65 +24,71 @@ class ReminderReceiver : BroadcastReceiver() {
             return
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return
-        }
-
-        ReminderScheduler.ensureChannel(context)
-
-        val hideDetails = try {
-            val lock = MomentRepository(context).loadAppLock()
-            lock.enabled && lock.hideNotifDetails
-        } catch (_: Exception) {
-            false
-        }
-
-        val notifId = intent.getIntExtra(ReminderScheduler.EXTRA_NOTIF_ID, 1)
-        val rawTitle = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE) ?: "Since"
-        val rawBody = intent.getStringExtra(ReminderScheduler.EXTRA_BODY) ?: return
-
+        val body = intent.getStringExtra(ReminderScheduler.EXTRA_BODY) ?: return
+        val title = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE) ?: "Since"
         val channelId = intent.getStringExtra(ReminderScheduler.EXTRA_CHANNEL) ?: ReminderScheduler.CHANNEL_ID
-        val isCountdown = channelId == ReminderScheduler.COUNTDOWN_CHANNEL_ID
+        // Alarms set by older versions have no key
+        val key = intent.getStringExtra(ReminderScheduler.EXTRA_KEY)
+        if (key == null || ReminderScheduler.claim(context, key)) show(context, key ?: body, title, body, channelId)
+    }
 
-        val title = if (hideDetails) "Since" else rawTitle
-        val body = when {
-            !hideDetails -> rawBody
-            isCountdown -> tr("A countdown reached zero")
-            else -> tr("You have a reminder")
-        }
+    companion object {
+        /** [key] keeps alerts apart, so a new one doesn't replace another that is still unread. */
+        internal fun show(context: Context, key: String, rawTitle: String, rawBody: String, channelId: String) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) return
+            }
 
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val contentPending = PendingIntent.getActivity(
-            context,
-            0,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+            ReminderScheduler.ensureChannel(context)
 
-        val notification = NotificationCompat.Builder(context, channelId)
-            .setPriority(
-                if (isCountdown) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
+            val hideDetails = try {
+                val lock = MomentRepository(context).loadAppLock()
+                lock.enabled && lock.hideNotifDetails
+            } catch (_: Exception) {
+                false
+            }
+            val isCountdown = channelId == ReminderScheduler.COUNTDOWN_CHANNEL_ID
+
+            val title = if (hideDetails) "Since" else rawTitle
+            val body = when {
+                !hideDetails -> rawBody
+                isCountdown -> tr("A countdown reached zero")
+                else -> tr("You have a reminder")
+            }
+
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val contentPending = PendingIntent.getActivity(
+                context,
+                0,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            .setDefaults(if (isCountdown) NotificationCompat.DEFAULT_ALL else 0)
-            .setSmallIcon(R.drawable.ic_stat_since)
-            .setColor(Color.parseColor("#B9A7FF"))
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(contentPending)
-            .setAutoCancel(true)
-            .setVisibility(
-                if (hideDetails) NotificationCompat.VISIBILITY_PRIVATE
-                else NotificationCompat.VISIBILITY_PUBLIC
-            )
-            .build()
 
-        NotificationManagerCompat.from(context).notify(notifId, notification)
+            val notification = NotificationCompat.Builder(context, channelId)
+                .setPriority(
+                    if (isCountdown) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
+                )
+                .setDefaults(if (isCountdown) NotificationCompat.DEFAULT_ALL else 0)
+                .setSmallIcon(R.drawable.ic_stat_since)
+                .setColor(Color.parseColor("#B9A7FF"))
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setContentIntent(contentPending)
+                .setAutoCancel(true)
+                .setVisibility(
+                    if (hideDetails) NotificationCompat.VISIBILITY_PRIVATE
+                    else NotificationCompat.VISIBILITY_PUBLIC
+                )
+                .build()
+
+            NotificationManagerCompat.from(context).notify(key.hashCode(), notification)
+        }
     }
 }

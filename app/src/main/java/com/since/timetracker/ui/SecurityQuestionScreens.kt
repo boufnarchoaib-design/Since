@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.since.timetracker.R
 import com.since.timetracker.data.AttemptPolicy
 import com.since.timetracker.data.Secrets
 import com.since.timetracker.data.SecurityQuestions
@@ -77,7 +78,7 @@ private fun QuestionPage(title: String, onBack: () -> Unit, content: @Composable
             .padding(top = 14.dp, bottom = 48.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SinceIconButton(label = backArrow, onClick = onBack)
+            SinceIconButton(R.drawable.ic_back, tr("Back"), onBack)
             Spacer(Modifier.width(14.dp))
             Text(title, fontFamily = FontFamily.Serif, fontSize = 24.sp, color = SinceTheme.colors.text)
         }

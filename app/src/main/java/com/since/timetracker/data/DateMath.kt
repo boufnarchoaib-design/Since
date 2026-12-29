@@ -248,19 +248,19 @@ object DateMath {
     fun formatDate(ymd: Ymd): String {
         val cal = Calendar.getInstance()
         cal.set(ymd.y, ymd.m - 1, ymd.d, 12, 0, 0)
-        return DateFormat.getDateInstance(DateFormat.LONG, Locale.getDefault()).format(cal.time)
+        return DateFormat.getDateInstance(DateFormat.LONG, numberLocale).format(cal.time)
     }
 
     fun formatDate(iso: String): String = formatDate(parse(iso))
 
     fun formatTimestamp(millis: Long): String {
-        val df = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.getDefault())
+        val df = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, numberLocale)
         return df.format(millis)
     }
 
-    fun formatNumber(value: Int): String = NumberFormat.getIntegerInstance().format(value)
+    fun formatNumber(value: Int): String = NumberFormat.getIntegerInstance(numberLocale).format(value)
 
-    fun formatNumber(value: Long): String = NumberFormat.getIntegerInstance().format(value)
+    fun formatNumber(value: Long): String = NumberFormat.getIntegerInstance(numberLocale).format(value)
 
     fun plural(value: Int, unit: TimeUnitName): String =
         if (isArabic) unit.arabic.format(value.toLong())
@@ -308,6 +308,6 @@ object DateMath {
         val h = if (future) 23 - now.get(Calendar.HOUR_OF_DAY) else now.get(Calendar.HOUR_OF_DAY)
         val m = if (future) 59 - now.get(Calendar.MINUTE) else now.get(Calendar.MINUTE)
         val s = if (future) 59 - now.get(Calendar.SECOND) else now.get(Calendar.SECOND)
-        return "%02d:%02d:%02d".format(Locale.getDefault(), h, m, s)
+        return "%02d:%02d:%02d".format(numberLocale, h, m, s)
     }
 }

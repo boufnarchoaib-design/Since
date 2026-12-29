@@ -54,11 +54,11 @@ import androidx.compose.ui.unit.dp
 import com.since.timetracker.data.DateMath
 import com.since.timetracker.data.Moment
 import com.since.timetracker.data.TimeUnitName
+import com.since.timetracker.data.numberLocale
 import com.since.timetracker.data.tr
 import com.since.timetracker.ui.theme.SinceTheme
 import kotlinx.coroutines.delay
 import java.util.Calendar
-import java.util.Locale
 
 /** Large live countdown. The ring fills from the day the date was added until the day arrives. */
 @Composable
@@ -140,7 +140,7 @@ internal fun CountdownHero(moment: Moment) {
                 )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                val dayText = "%d".format(Locale.getDefault(), days)
+                val dayText = "%d".format(numberLocale, days)
                 val daySize = ring * (if (dayText.length > 4) 0.20f else 0.27f)
                 RollingNumber(dayText, daySize, c.accent, FontWeight.Light)
                 UnitLabel(
@@ -153,7 +153,7 @@ internal fun CountdownHero(moment: Moment) {
                     Row(horizontalArrangement = Arrangement.spacedBy(ring * 0.05f)) {
                         clock.forEach { (value, label) ->
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                RollingNumber("%02d".format(Locale.getDefault(), value), ring * 0.13f, c.text, FontWeight.Normal)
+                                RollingNumber("%02d".format(numberLocale, value), ring * 0.13f, c.text, FontWeight.Normal)
                                 UnitLabel(label, c.muted)
                             }
                         }

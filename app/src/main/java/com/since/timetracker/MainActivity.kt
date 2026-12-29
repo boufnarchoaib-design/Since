@@ -19,12 +19,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -57,6 +59,7 @@ import com.since.timetracker.data.ThemeMode
 import com.since.timetracker.data.TimeUnitName
 import com.since.timetracker.data.tr
 import com.since.timetracker.debug.DebugTools
+import com.since.timetracker.island.Island
 import com.since.timetracker.lockscreen.LockScreenUpdater
 import com.since.timetracker.notifications.ReminderScheduler
 import com.since.timetracker.ui.BackupPane
@@ -68,6 +71,8 @@ import com.since.timetracker.ui.LockScreen
 import com.since.timetracker.ui.NotificationScreen
 import com.since.timetracker.ui.PinRecoveryScreen
 import com.since.timetracker.ui.QuestionSetupScreen
+import com.since.timetracker.ui.ScreenSlide
+import com.since.timetracker.ui.SettingsPage
 import com.since.timetracker.ui.SettingsScreen
 import com.since.timetracker.ui.ShareCardGenerator
 import com.since.timetracker.ui.SinceBackground
@@ -91,6 +96,13 @@ sealed interface Screen {
     data object Settings : Screen
     data class SetupPin(val enableAfter: Boolean) : Screen
     data class SetupQuestions(val afterPin: Boolean) : Screen
+
+    /** How far from the list a screen is. Decides which way it slides in. */
+    fun depth(): Int = when (this) {
+        Home -> 0
+        is Detail, Settings -> 1
+        else -> 2
+    }
 
     /** Text form for the saved instance state; [decode] reverses it. */
     fun encode(): String = when (this) {
@@ -128,6 +140,16 @@ class LockSession : ViewModel() {
     var unlockedStopAt: Long? = null
 }
 
+/** The list and the date pages come back as they were left. Other screens start fresh. */
+@Composable
+private fun KeepPlace(states: SaveableStateHolder, screen: Screen, content: @Composable () -> Unit) {
+    if (screen is Screen.Home || screen is Screen.Detail) {
+        states.SaveableStateProvider(screen.encode(), content)
+    } else {
+        content()
+    }
+}
+
 class MainActivity : FragmentActivity() {
     private lateinit var repo: MomentRepository
     private val lockSession: LockSession by viewModels()
@@ -148,8 +170,10 @@ class MainActivity : FragmentActivity() {
     private val recoveryAttempts by lazy { AttemptLimiter(applicationContext, "recovery") }
     private var isUnlocked by mutableStateOf(true)
     private var currentScreen by mutableStateOf<Screen>(Screen.Home)
+    private var settingsPage by mutableStateOf(SettingsPage.MENU)
     private var toastMessage by mutableStateOf<String?>(null)
     private var pendingPhotoMomentId: String? = null
+    private var pendingIslandId: String? = null
     private var suppressNextRelock = false
     private var unlockedStopAt: Long? = null
     private var updateStatus by mutableStateOf<String?>(null)
@@ -159,6 +183,20 @@ class MainActivity : FragmentActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) {
         if (AppUpdater.canInstall(this)) startUpdate() else showToast(tr("Updates need that permission"))
+    }
+
+    private val overlayPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val id = pendingIslandId
+        pendingIslandId = null
+        if (id == null) return@registerForActivityResult
+        if (Island.allowed(this)) {
+            // onResume starts the island, once Android sees the app in front again
+            Island.store(this, Island.config(this).copy(momentId = id))
+        } else {
+            showToast(tr("The island needs that permission"))
+        }
     }
 
     private val deviceCredentialLauncher = registerForActivityResult(
@@ -293,6 +331,8 @@ class MainActivity : FragmentActivity() {
         lockSession.unlocked = false
         lockSession.unlockedStopAt = null
         currentScreen = Screen.decode(savedInstanceState?.getString(STATE_SCREEN))
+        settingsPage = SettingsPage.entries.firstOrNull { it.name == savedInstanceState?.getString(STATE_SETTINGS_PAGE) }
+            ?: SettingsPage.MENU
         pendingPhotoMomentId = savedInstanceState?.getString(STATE_PHOTO_TARGET)
         if (repo.lastLoadIncomplete) {
             showToast(tr("Some dates couldn\u2019t be read. A copy was kept"))
@@ -345,6 +385,7 @@ class MainActivity : FragmentActivity() {
 
                 // Keeps unsaved text while the lock screen is showing
                 val screenStates = rememberSaveableStateHolder()
+                val placeStates = rememberSaveableStateHolder()
                 if (!isUnlocked && appLock.enabled && recoveringPin) {
                     SinceBackground {
                         PinRecoveryScreen(
@@ -380,373 +421,391 @@ class MainActivity : FragmentActivity() {
                 } else {
                     SinceBackground {
                         screenStates.SaveableStateProvider("screens") {
-                            when (val screen = currentScreen) {
-                                Screen.Home -> HomeScreen(
-                                    moments = moments,
-                                    sort = sortMode,
-                                    onSortChange = {
-                                        sortMode = it
-                                        repo.saveSort(it)
-                                    },
-                                    onOpenMoment = { currentScreen = Screen.Detail(it.id) },
-                                    onAddClick = { currentScreen = Screen.Form(null) },
-                                    onSettingsClick = { currentScreen = Screen.Settings }
-                                )
-
-                                is Screen.Detail -> {
-                                    val moment = moments.firstOrNull { it.id == screen.id }
-                                    if (moment == null) {
-                                        currentScreen = Screen.Home
-                                    } else {
-                                        DetailScreen(
-                                            moment = moment,
-                                            counterMode = counterMode,
-                                            onCycleCounterMode = {
-                                                val next = counterMode.next()
-                                                counterMode = next
-                                                repo.saveCounterMode(next)
+                            ScreenSlide(currentScreen, key = Screen::encode, depth = Screen::depth) { screen ->
+                                KeepPlace(placeStates, screen) {
+                                    when (screen) {
+                                        Screen.Home -> HomeScreen(
+                                            moments = moments,
+                                            sort = sortMode,
+                                            onSortChange = {
+                                                sortMode = it
+                                                repo.saveSort(it)
                                             },
-                                            onBack = { currentScreen = Screen.Home },
-                                            onShareText = { shareMomentText(moment) },
-                                            onShareCard = { shareMomentCard(moment, isDarkEffective) },
-                                            onTogglePin = {
-                                                updateMoments(
-                                                    moments.map {
-                                                        if (it.id == moment.id) it.copy(pinned = !it.pinned) else it
-                                                    }
-                                                )
+                                            onOpenMoment = {
+                                                placeStates.removeState(Screen.Detail(it.id).encode())
+                                                currentScreen = Screen.Detail(it.id)
                                             },
-                                            privacy = privacy,
-                                            onTogglePrivate = {
-                                                updateMoments(
-                                                    moments.map {
-                                                        if (it.id == moment.id) it.copy(isPrivate = !it.isPrivate) else it
-                                                    }
-                                                )
-                                            },
-                                            sharedDisplay = display,
-                                            hideDetails = appLock.enabled && appLock.hideNotifDetails,
-                                            onDisplayChange = { own ->
-                                                updateMoments(
-                                                    moments.map { if (it.id == moment.id) it.copy(display = own) else it }
-                                                )
-                                            },
-                                            lockNotification = lockNotification,
-                                            onToggleLockScreen = { toggleLockScreen(moment) },
-                                            onLockNotificationChange = ::updateLockNotification,
-                                            onEdit = { currentScreen = Screen.Form(moment.id) },
-                                            onOpenNotifications = { currentScreen = Screen.Notifications(moment.id) },
-                                            onAddCustomMilestone = { days ->
-                                                updateMoments(
-                                                    moments.map { m ->
-                                                        if (m.id == moment.id) {
-                                                            val nextMs = (m.notif.customMilestones + days)
-                                                                .distinct()
-                                                                .sorted()
-                                                            m.copy(notif = m.notif.copy(customMilestones = nextMs))
-                                                        } else m
-                                                    }
-                                                )
-                                                showToast(tr("Milestone added"))
-                                            },
-                                            onRemoveCustomMilestone = { days ->
-                                                updateMoments(
-                                                    moments.map { m ->
-                                                        if (m.id == moment.id) {
-                                                            val nextMs = m.notif.customMilestones.filterNot { it == days }
-                                                            m.copy(notif = m.notif.copy(customMilestones = nextMs))
-                                                        } else m
-                                                    }
-                                                )
-                                            },
-                                            onAddPhoto = {
-                                                suppressNextRelock = true
-                                                pendingPhotoMomentId = moment.id
-                                                pickPhotoLauncher.launch(arrayOf("image/*"))
-                                            },
-                                            onDeletePhoto = { photo: PhotoItem ->
-                                                MediaStorage.deletePhoto(this, photo.fileName)
-                                                updateMoments(
-                                                    moments.map { m ->
-                                                        if (m.id == moment.id) {
-                                                            m.copy(photos = m.photos.filterNot { it.id == photo.id })
-                                                        } else m
-                                                    }
-                                                )
-                                            },
-                                            onAddNote = { text ->
-                                                val note = JournalNote(text = text)
-                                                updateMoments(
-                                                    moments.map { m ->
-                                                        if (m.id == moment.id) {
-                                                            m.copy(journal = listOf(note) + m.journal)
-                                                        } else m
-                                                    }
-                                                )
-                                                showToast(tr("Note saved"))
-                                            },
-                                            onDeleteNote = { noteId ->
-                                                updateMoments(
-                                                    moments.map { m ->
-                                                        if (m.id == moment.id) {
-                                                            m.copy(journal = m.journal.filterNot { it.id == noteId })
-                                                        } else m
-                                                    }
-                                                )
-                                            },
-                                            onDelete = {
-                                                moment.photos.forEach { MediaStorage.deletePhoto(this, it.fileName) }
-                                                updateMoments(moments.filterNot { it.id == moment.id })
-                                                currentScreen = Screen.Home
+                                            onAddClick = { currentScreen = Screen.Form(null) },
+                                            onSettingsClick = {
+                                                settingsPage = SettingsPage.MENU
+                                                currentScreen = Screen.Settings
                                             }
                                         )
-                                    }
-                                }
 
-                                is Screen.Form -> {
-                                    val existing = screen.editId?.let { id -> moments.firstOrNull { it.id == id } }
-                                    FormScreen(
-                                        existing = existing,
-                                        onBack = {
-                                            currentScreen = if (existing != null) Screen.Detail(existing.id) else Screen.Home
-                                        },
-                                        onSave = { title, date, icon, category, description ->
-                                            if (existing != null) {
-                                                val updated = existing.copy(
-                                                    title = title,
-                                                    date = date,
-                                                    icon = icon,
-                                                    category = category,
-                                                    description = description,
-                                                    last = 0L
-                                                )
-                                                updateMoments(
-                                                    moments.map { if (it.id == existing.id) updated else it }
-                                                )
-                                                currentScreen = Screen.Detail(existing.id)
+                                        is Screen.Detail -> {
+                                            val moment = moments.firstOrNull { it.id == screen.id }
+                                            if (moment == null) {
+                                                if (currentScreen == screen) currentScreen = Screen.Home
                                             } else {
-                                                val created = Moment(
-                                                    title = title,
-                                                    date = date,
-                                                    icon = icon,
-                                                    category = category,
-                                                    description = description,
-                                                    notif = reminderDefaults
+                                                DetailScreen(
+                                                    moment = moment,
+                                                    counterMode = counterMode,
+                                                    onCycleCounterMode = {
+                                                        val next = counterMode.next()
+                                                        counterMode = next
+                                                        repo.saveCounterMode(next)
+                                                    },
+                                                    onBack = { currentScreen = Screen.Home },
+                                                    onShareText = { shareMomentText(moment) },
+                                                    onShareCard = { shareMomentCard(moment, isDarkEffective) },
+                                                    onTogglePin = {
+                                                        updateMoments(
+                                                            moments.map {
+                                                                if (it.id == moment.id) it.copy(pinned = !it.pinned) else it
+                                                            }
+                                                        )
+                                                    },
+                                                    privacy = privacy,
+                                                    onTogglePrivate = {
+                                                        updateMoments(
+                                                            moments.map {
+                                                                if (it.id == moment.id) it.copy(isPrivate = !it.isPrivate) else it
+                                                            }
+                                                        )
+                                                    },
+                                                    sharedDisplay = display,
+                                                    hideDetails = appLock.enabled && appLock.hideNotifDetails,
+                                                    onDisplayChange = { own ->
+                                                        updateMoments(
+                                                            moments.map { if (it.id == moment.id) it.copy(display = own) else it }
+                                                        )
+                                                    },
+                                                    lockNotification = lockNotification,
+                                                    onToggleLockScreen = { toggleLockScreen(moment) },
+                                                    onIsland = Island.config(this).momentId == moment.id,
+                                                    onToggleIsland = { toggleIsland(moment) },
+                                                    onLockNotificationChange = ::updateLockNotification,
+                                                    onEdit = { currentScreen = Screen.Form(moment.id) },
+                                                    onOpenNotifications = { currentScreen = Screen.Notifications(moment.id) },
+                                                    onAddCustomMilestone = { days ->
+                                                        updateMoments(
+                                                            moments.map { m ->
+                                                                if (m.id == moment.id) {
+                                                                    val nextMs = (m.notif.customMilestones + days)
+                                                                        .distinct()
+                                                                        .sorted()
+                                                                    m.copy(notif = m.notif.copy(customMilestones = nextMs))
+                                                                } else m
+                                                            }
+                                                        )
+                                                        showToast(tr("Milestone added"))
+                                                    },
+                                                    onRemoveCustomMilestone = { days ->
+                                                        updateMoments(
+                                                            moments.map { m ->
+                                                                if (m.id == moment.id) {
+                                                                    val nextMs = m.notif.customMilestones.filterNot { it == days }
+                                                                    m.copy(notif = m.notif.copy(customMilestones = nextMs))
+                                                                } else m
+                                                            }
+                                                        )
+                                                    },
+                                                    onAddPhoto = {
+                                                        suppressNextRelock = true
+                                                        pendingPhotoMomentId = moment.id
+                                                        pickPhotoLauncher.launch(arrayOf("image/*"))
+                                                    },
+                                                    onDeletePhoto = { photo: PhotoItem ->
+                                                        MediaStorage.deletePhoto(this, photo.fileName)
+                                                        updateMoments(
+                                                            moments.map { m ->
+                                                                if (m.id == moment.id) {
+                                                                    m.copy(photos = m.photos.filterNot { it.id == photo.id })
+                                                                } else m
+                                                            }
+                                                        )
+                                                    },
+                                                    onAddNote = { text ->
+                                                        val note = JournalNote(text = text)
+                                                        updateMoments(
+                                                            moments.map { m ->
+                                                                if (m.id == moment.id) {
+                                                                    m.copy(journal = listOf(note) + m.journal)
+                                                                } else m
+                                                            }
+                                                        )
+                                                        showToast(tr("Note saved"))
+                                                    },
+                                                    onDeleteNote = { noteId ->
+                                                        updateMoments(
+                                                            moments.map { m ->
+                                                                if (m.id == moment.id) {
+                                                                    m.copy(journal = m.journal.filterNot { it.id == noteId })
+                                                                } else m
+                                                            }
+                                                        )
+                                                    },
+                                                    onDelete = {
+                                                        moment.photos.forEach { MediaStorage.deletePhoto(this, it.fileName) }
+                                                        updateMoments(moments.filterNot { it.id == moment.id })
+                                                        currentScreen = Screen.Home
+                                                    }
                                                 )
-                                                updateMoments(moments + created)
-                                                currentScreen = Screen.Notifications(created.id)
                                             }
-                                        },
-                                        onToast = ::showToast
-                                    )
-                                }
+                                        }
 
-                                is Screen.Notifications -> {
-                                    val moment = moments.firstOrNull { it.id == screen.id }
-                                    if (moment == null) {
-                                        currentScreen = Screen.Home
-                                    } else {
-                                        NotificationScreen(
-                                            moment = moment,
-                                            appLock = appLock,
-                                            hiddenAsPrivate = moment.isPrivate && privacy.hideInNotifications,
-                                            display = moment.display ?: display,
-                                            onSaveDefaults = {
-                                                updateReminderDefaults(it)
-                                                showToast(tr("New dates will start with these settings"))
-                                            },
-                                            onBack = { currentScreen = Screen.Detail(moment.id) },
-                                            onRequestPermissions = ::requestNotificationPermissions,
-                                            onSendTest = { title, body, hideDetails ->
-                                                val sent = ReminderScheduler.sendTestNotification(
-                                                    this,
-                                                    title,
-                                                    body,
-                                                    hideDetails
+                                        is Screen.Form -> {
+                                            val existing = screen.editId?.let { id -> moments.firstOrNull { it.id == id } }
+                                            FormScreen(
+                                                existing = existing,
+                                                onBack = {
+                                                    currentScreen = if (existing != null) Screen.Detail(existing.id) else Screen.Home
+                                                },
+                                                onSave = { title, date, icon, category, description ->
+                                                    if (existing != null) {
+                                                        val updated = existing.copy(
+                                                            title = title,
+                                                            date = date,
+                                                            icon = icon,
+                                                            category = category,
+                                                            description = description,
+                                                            last = 0L
+                                                        )
+                                                        updateMoments(
+                                                            moments.map { if (it.id == existing.id) updated else it }
+                                                        )
+                                                        currentScreen = Screen.Detail(existing.id)
+                                                    } else {
+                                                        val created = Moment(
+                                                            title = title,
+                                                            date = date,
+                                                            icon = icon,
+                                                            category = category,
+                                                            description = description,
+                                                            notif = reminderDefaults
+                                                        )
+                                                        updateMoments(moments + created)
+                                                        currentScreen = Screen.Notifications(created.id)
+                                                    }
+                                                },
+                                                onToast = ::showToast
+                                            )
+                                        }
+
+                                        is Screen.Notifications -> {
+                                            val moment = moments.firstOrNull { it.id == screen.id }
+                                            if (moment == null) {
+                                                if (currentScreen == screen) currentScreen = Screen.Home
+                                            } else {
+                                                NotificationScreen(
+                                                    moment = moment,
+                                                    appLock = appLock,
+                                                    hiddenAsPrivate = moment.isPrivate && privacy.hideInNotifications,
+                                                    display = moment.display ?: display,
+                                                    onSaveDefaults = {
+                                                        updateReminderDefaults(it)
+                                                        showToast(tr("New dates will start with these settings"))
+                                                    },
+                                                    onBack = { currentScreen = Screen.Detail(moment.id) },
+                                                    onRequestPermissions = ::requestNotificationPermissions,
+                                                    onSendTest = { title, body, hideDetails ->
+                                                        val sent = ReminderScheduler.sendTestNotification(
+                                                            this,
+                                                            title,
+                                                            body,
+                                                            hideDetails
+                                                        )
+                                                        if (sent) {
+                                                            showToast(tr("Test notification sent"))
+                                                        } else {
+                                                            showToast(tr("Allow notifications first"))
+                                                            requestNotificationPermissions()
+                                                        }
+                                                    },
+                                                    onHideDetailsChange = { hide ->
+                                                        updateAppLock(appLock.copy(hideNotifDetails = hide))
+                                                    },
+                                                    onSave = { config ->
+                                                        val updated = moment.copy(notif = config, last = 0L)
+                                                        updateMoments(
+                                                            moments.map { if (it.id == moment.id) updated else it }
+                                                        )
+                                                        currentScreen = Screen.Detail(moment.id)
+                                                        showToast(
+                                                            if (config.summary() == NotifConfig(milestoneAlerts = false).summary()) tr("Reminders off")
+                                                            else tr("Reminder saved")
+                                                        )
+                                                    }
                                                 )
-                                                if (sent) {
-                                                    showToast(tr("Test notification sent"))
+                                            }
+                                        }
+
+                                        Screen.Settings -> SettingsScreen(
+                                            page = settingsPage,
+                                            onPageChange = { settingsPage = it },
+                                            automaticBackup = backupStatus.enabled,
+                                            themeMode = themeMode,
+                                            appLock = appLock,
+                                            canUseBiometric = canBio,
+                                            onThemeChange = {
+                                                themeMode = it
+                                                repo.saveTheme(it)
+                                            },
+                                            onToggleAppLock = { enable ->
+                                                if (enable && !appLock.hasPin) {
+                                                    currentScreen = Screen.SetupPin(enableAfter = true)
                                                 } else {
-                                                    showToast(tr("Allow notifications first"))
-                                                    requestNotificationPermissions()
+                                                    updateAppLock(appLock.copy(enabled = enable))
                                                 }
                                             },
-                                            onHideDetailsChange = { hide ->
+                                            onToggleBiometric = { useBio ->
+                                                updateAppLock(appLock.copy(useBiometric = useBio))
+                                            },
+                                            onToggleHideNotifDetails = { hide ->
                                                 updateAppLock(appLock.copy(hideNotifDetails = hide))
                                             },
-                                            onSave = { config ->
-                                                val updated = moment.copy(notif = config, last = 0L)
-                                                updateMoments(
-                                                    moments.map { if (it.id == moment.id) updated else it }
-                                                )
-                                                currentScreen = Screen.Detail(moment.id)
-                                                showToast(
-                                                    if (config.summary() == NotifConfig(milestoneAlerts = false).summary()) tr("Reminders off")
-                                                    else tr("Reminder saved")
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
-
-                                Screen.Settings -> SettingsScreen(
-                                    themeMode = themeMode,
-                                    appLock = appLock,
-                                    canUseBiometric = canBio,
-                                    onThemeChange = {
-                                        themeMode = it
-                                        repo.saveTheme(it)
-                                    },
-                                    onToggleAppLock = { enable ->
-                                        if (enable && !appLock.hasPin) {
-                                            currentScreen = Screen.SetupPin(enableAfter = true)
-                                        } else {
-                                            updateAppLock(appLock.copy(enabled = enable))
-                                        }
-                                    },
-                                    onToggleBiometric = { useBio ->
-                                        updateAppLock(appLock.copy(useBiometric = useBio))
-                                    },
-                                    onToggleHideNotifDetails = { hide ->
-                                        updateAppLock(appLock.copy(hideNotifDetails = hide))
-                                    },
-                                    lockScreenDates = moments.filter { it.lockScreen },
-                                    lockNotification = lockNotification,
-                                    onLockNotificationChange = ::updateLockNotification,
-                                    onChangePin = {
-                                        currentScreen = Screen.SetupPin(enableAfter = appLock.enabled)
-                                    },
-                                    onSecurityQuestions = { currentScreen = Screen.SetupQuestions(afterPin = false) },
-                                    privacy = privacy,
-                                    onPrivacyChange = ::updatePrivacy,
-                                    display = display,
-                                    onDisplayChange = ::updateDisplay,
-                                    reminderDefaults = reminderDefaults,
-                                    onSaveSettingsFile = {
-                                        suppressNextRelock = true
-                                        saveSettingsLauncher.launch(SETTINGS_FILE)
-                                    },
-                                    onShareSettings = ::shareSettings,
-                                    onImportSettings = {
-                                        suppressNextRelock = true
-                                        importSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                    },
-                                    onBack = { currentScreen = Screen.Home },
-                                    onCopyBackup = {
-                                        // The clipboard holds about 1 MB, so photos only go in the file export
-                                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        try {
-                                            clipboard.setPrimaryClip(
-                                                ClipData.newPlainText(
-                                                    "Since backup",
-                                                    repo.exportJson(moments, includePhotos = false)
-                                                )
-                                            )
-                                            showToast(
-                                                if (moments.any { it.photos.isNotEmpty() }) tr("Backup copied without photos")
-                                                else tr("Backup copied")
-                                            )
-                                        } catch (_: RuntimeException) {
-                                            showToast(tr("Too large to copy. Download the file instead"))
-                                        }
-                                    },
-                                    onExportFile = {
-                                        suppressNextRelock = true
-                                        val today = DateMath.today()
-                                        exportBackupLauncher.launch("since-backup-${today.toIso()}.json")
-                                    },
-                                    onImportFile = {
-                                        suppressNextRelock = true
-                                        importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                    },
-                                    onRestoreText = ::restoreBackup,
-                                    backup = {
-                                        BackupPane(
-                                            status = backupStatus,
-                                            busy = backupBusy,
-                                            onChooseFolder = {
+                                            lockScreenDates = moments.filter { it.lockScreen },
+                                            lockNotification = lockNotification,
+                                            onLockNotificationChange = ::updateLockNotification,
+                                            island = Island.config(this),
+                                            islandDate = moments.firstOrNull { it.id == Island.config(this).momentId },
+                                            onIslandChange = { Island.update(this, it) },
+                                            onChangePin = {
+                                                currentScreen = Screen.SetupPin(enableAfter = appLock.enabled)
+                                            },
+                                            onSecurityQuestions = { currentScreen = Screen.SetupQuestions(afterPin = false) },
+                                            privacy = privacy,
+                                            onPrivacyChange = ::updatePrivacy,
+                                            display = display,
+                                            onDisplayChange = ::updateDisplay,
+                                            reminderDefaults = reminderDefaults,
+                                            onSaveSettingsFile = {
                                                 suppressNextRelock = true
+                                                saveSettingsLauncher.launch(SETTINGS_FILE)
+                                            },
+                                            onShareSettings = ::shareSettings,
+                                            onImportSettings = {
+                                                suppressNextRelock = true
+                                                importSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                            },
+                                            onBack = { currentScreen = Screen.Home },
+                                            onCopyBackup = {
+                                                // The clipboard holds about 1 MB, so photos only go in the file export
+                                                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                 try {
-                                                    backupFolderLauncher.launch(null)
-                                                } catch (_: ActivityNotFoundException) {
-                                                    suppressNextRelock = false
-                                                    showToast(tr("This phone has no app for choosing a folder"))
-                                                }
-                                            },
-                                            onBackUpNow = ::backUpNow,
-                                            onTurnOff = {
-                                                AutoBackup.disable(this)
-                                                backupStatus = AutoBackup.status(this)
-                                            }
-                                        )
-                                    },
-                                    language = {
-                                        LanguagePane(
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ::openLanguageSettings else null
-                                        )
-                                    },
-                                    updates = { UpdatePane(updateStatus, updateBusy, ::startUpdate) },
-                                    debugTools = { DebugTools.Pane(moments, ::updateMoments, ::showToast) }
-                                )
-
-                                is Screen.SetupPin -> {
-                                    var firstPin by remember { mutableStateOf<String?>(null) }
-                                    // key() clears the entered digits when moving between the two steps
-                                    key(firstPin) {
-                                        LockScreen(
-                                            canUseBiometric = false,
-                                            hasPin = true,
-                                            title = if (firstPin == null) tr("Set 4-digit PIN") else tr("Confirm PIN"),
-                                            subtitle = if (firstPin == null) tr("Choose a PIN to lock Since")
-                                            else tr("Enter the same PIN again"),
-                                            onSubmitPin = { pin ->
-                                                when (firstPin) {
-                                                    null -> firstPin = pin
-                                                    pin -> {
-                                                        val withPin = withContext(Dispatchers.Default) {
-                                                            pinAttempts.clear()
-                                                            recoveryAttempts.clear()
-                                                            AppLockManager.withPin(appLock, pin)
-                                                        }
-                                                        updateAppLock(
-                                                            withPin.copy(
-                                                                enabled = screen.enableAfter,
-                                                                // Changing a PIN keeps the existing biometric choice
-                                                                useBiometric = if (appLock.hasPin) appLock.useBiometric else canBio
-                                                            )
+                                                    clipboard.setPrimaryClip(
+                                                        ClipData.newPlainText(
+                                                            "Since backup",
+                                                            repo.exportJson(moments, includePhotos = false)
                                                         )
-                                                        currentScreen = if (appLock.questions.isEmpty()) {
-                                                            Screen.SetupQuestions(afterPin = true)
-                                                        } else {
-                                                            Screen.Settings
-                                                        }
-                                                        showToast(tr("PIN saved"))
-                                                    }
-                                                    else -> {
-                                                        firstPin = null
-                                                        showToast(tr("PINs didn\u2019t match. Try again"))
-                                                    }
+                                                    )
+                                                    showToast(
+                                                        if (moments.any { it.photos.isNotEmpty() }) tr("Backup copied without photos")
+                                                        else tr("Backup copied")
+                                                    )
+                                                } catch (_: RuntimeException) {
+                                                    showToast(tr("Too large to copy. Download the file instead"))
                                                 }
-                                                null
                                             },
-                                            onRequestBiometric = {},
-                                            onCancel = { currentScreen = Screen.Settings }
+                                            onExportFile = {
+                                                suppressNextRelock = true
+                                                val today = DateMath.today()
+                                                exportBackupLauncher.launch("since-backup-${today.toIso()}.json")
+                                            },
+                                            onImportFile = {
+                                                suppressNextRelock = true
+                                                importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                            },
+                                            onRestoreText = ::restoreBackup,
+                                            backup = {
+                                                BackupPane(
+                                                    status = backupStatus,
+                                                    busy = backupBusy,
+                                                    onChooseFolder = {
+                                                        suppressNextRelock = true
+                                                        try {
+                                                            backupFolderLauncher.launch(null)
+                                                        } catch (_: ActivityNotFoundException) {
+                                                            suppressNextRelock = false
+                                                            showToast(tr("This phone has no app for choosing a folder"))
+                                                        }
+                                                    },
+                                                    onBackUpNow = ::backUpNow,
+                                                    onTurnOff = {
+                                                        AutoBackup.disable(this)
+                                                        backupStatus = AutoBackup.status(this)
+                                                    }
+                                                )
+                                            },
+                                            language = {
+                                                LanguagePane(
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ::openLanguageSettings else null
+                                                )
+                                            },
+                                            updates = { UpdatePane(updateStatus, updateBusy, ::startUpdate) },
+                                            debugTools = { DebugTools.Pane(moments, ::updateMoments, ::showToast) }
+                                        )
+
+                                        is Screen.SetupPin -> {
+                                            var firstPin by remember { mutableStateOf<String?>(null) }
+                                            // key() clears the entered digits when moving between the two steps
+                                            key(firstPin) {
+                                                LockScreen(
+                                                    canUseBiometric = false,
+                                                    hasPin = true,
+                                                    title = if (firstPin == null) tr("Set 4-digit PIN") else tr("Confirm PIN"),
+                                                    subtitle = if (firstPin == null) tr("Choose a PIN to lock Since")
+                                                    else tr("Enter the same PIN again"),
+                                                    onSubmitPin = { pin ->
+                                                        when (firstPin) {
+                                                            null -> firstPin = pin
+                                                            pin -> {
+                                                                val withPin = withContext(Dispatchers.Default) {
+                                                                    pinAttempts.clear()
+                                                                    recoveryAttempts.clear()
+                                                                    AppLockManager.withPin(appLock, pin)
+                                                                }
+                                                                updateAppLock(
+                                                                    withPin.copy(
+                                                                        enabled = screen.enableAfter,
+                                                                        // Changing a PIN keeps the existing biometric choice
+                                                                        useBiometric = if (appLock.hasPin) appLock.useBiometric else canBio
+                                                                    )
+                                                                )
+                                                                currentScreen = if (appLock.questions.isEmpty()) {
+                                                                    Screen.SetupQuestions(afterPin = true)
+                                                                } else {
+                                                                    Screen.Settings
+                                                                }
+                                                                showToast(tr("PIN saved"))
+                                                            }
+                                                            else -> {
+                                                                firstPin = null
+                                                                showToast(tr("PINs didn\u2019t match. Try again"))
+                                                            }
+                                                        }
+                                                        null
+                                                    },
+                                                    onRequestBiometric = {},
+                                                    onCancel = { currentScreen = Screen.Settings }
+                                                )
+                                            }
+                                        }
+
+                                        is Screen.SetupQuestions -> QuestionSetupScreen(
+                                            skipLabel = if (screen.afterPin) tr("Skip for now") else null,
+                                            onSave = { chosen ->
+                                                val hashed = withContext(Dispatchers.Default) {
+                                                    chosen.map { (id, answer) -> SecurityQuestions.create(id, answer) }
+                                                }
+                                                updateAppLock(appLock.copy(questions = hashed))
+                                                currentScreen = Screen.Settings
+                                                showToast(tr("Security questions saved"))
+                                            },
+                                            onBack = { currentScreen = Screen.Settings }
                                         )
                                     }
                                 }
-
-                                is Screen.SetupQuestions -> QuestionSetupScreen(
-                                    skipLabel = if (screen.afterPin) tr("Skip for now") else null,
-                                    onSave = { chosen ->
-                                        val hashed = withContext(Dispatchers.Default) {
-                                            chosen.map { (id, answer) -> SecurityQuestions.create(id, answer) }
-                                        }
-                                        updateAppLock(appLock.copy(questions = hashed))
-                                        currentScreen = Screen.Settings
-                                        showToast(tr("Security questions saved"))
-                                    },
-                                    onBack = { currentScreen = Screen.Settings }
-                                )
                             }
                         }
 
@@ -826,6 +885,8 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         // Dialogs such as permission prompts only pause the app, so onStop never used this up
         suppressNextRelock = false
+        if (!Island.allowed(this)) Island.store(this, Island.config(this).copy(momentId = null))
+        Island.refresh(this)
     }
 
     override fun onStop() {
@@ -843,6 +904,7 @@ class MainActivity : FragmentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_SCREEN, currentScreen.encode())
+        outState.putString(STATE_SETTINGS_PAGE, settingsPage.name)
         outState.putString(STATE_PHOTO_TARGET, pendingPhotoMomentId)
     }
 
@@ -1005,6 +1067,28 @@ class MainActivity : FragmentActivity() {
     private fun refreshWidgets() {
         SinceWidgetProvider.updateAll(this)
         LockScreenUpdater.refresh(this)
+        Island.refresh(this)
+    }
+
+    private fun toggleIsland(moment: Moment) {
+        val config = Island.config(this)
+        if (config.momentId == moment.id) {
+            Island.update(this, config.copy(momentId = null))
+        } else if (Island.allowed(this)) {
+            Island.update(this, config.copy(momentId = moment.id))
+        } else {
+            pendingIslandId = moment.id
+            suppressNextRelock = true
+            try {
+                overlayPermissionLauncher.launch(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                )
+                showToast(tr("Allow Since to show over other apps"))
+            } catch (_: ActivityNotFoundException) {
+                suppressNextRelock = false
+                showToast(tr("Allow Since to show over other apps in your phone\u2019s settings"))
+            }
+        }
     }
 
     private fun toggleLockScreen(moment: Moment) {
@@ -1125,6 +1209,7 @@ class MainActivity : FragmentActivity() {
         const val SETTINGS_FILE = "since-settings.json"
         const val MAX_SETTINGS_CHARS = 64 * 1024
         const val STATE_SCREEN = "screen"
+        const val STATE_SETTINGS_PAGE = "settings_page"
         const val STATE_PHOTO_TARGET = "photo_target"
     }
 }

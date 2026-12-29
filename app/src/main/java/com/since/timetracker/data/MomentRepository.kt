@@ -101,6 +101,16 @@ class MomentRepository(private val context: Context) {
         prefs.edit().putBoolean(KEY_LOCK_NOTIFICATION, enabled).apply()
     }
 
+    fun loadIsland(): IslandConfig = try {
+        IslandConfig.fromJson(JSONObject(prefs.getString(KEY_ISLAND, null) ?: "{}"))
+    } catch (_: Exception) {
+        IslandConfig()
+    }
+
+    fun saveIsland(config: IslandConfig) {
+        prefs.edit().putString(KEY_ISLAND, config.toJson().toString()).apply()
+    }
+
     fun loadAppLock(): AppLockConfig {
         val raw = prefs.getString(KEY_APP_LOCK, null) ?: return AppLockConfig()
         return try {
@@ -366,6 +376,7 @@ class MomentRepository(private val context: Context) {
         private const val KEY_HIDE_NOTIFICATIONS = "since.private.notifications"
         private const val KEY_DISPLAY = "since.display"
         private const val KEY_LOCK_NOTIFICATION = "since.lock_notification"
+        private const val KEY_ISLAND = "since.island"
         private const val KEY_APP_LOCK = "since.lock"
     }
 }

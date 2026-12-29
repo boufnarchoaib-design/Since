@@ -71,7 +71,6 @@ object DebugTools {
     private fun fireTestAlarm(context: Context) {
         val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(context, ReminderReceiver::class.java)
-            .putExtra(ReminderScheduler.EXTRA_NOTIF_ID, TEST_ALARM_ID)
             .putExtra(ReminderScheduler.EXTRA_TITLE, "Debug reminder")
             .putExtra(ReminderScheduler.EXTRA_BODY, "Sent through the real alarm path")
         val pending = PendingIntent.getBroadcast(

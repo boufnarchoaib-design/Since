@@ -124,7 +124,7 @@ internal val ARABIC: Map<String, String> = mapOf(
     "Private" to "خاص",
     "Not hidden anywhere. Choose where in Settings" to "غير مخفي في أي مكان. اختر الأماكن من الإعدادات",
     "Hidden from {0}. Change this in Settings" to "مخفي من {0}. يمكنك تغيير ذلك من الإعدادات",
-    "the widget" to "الأداة",
+    "the widget and island" to "الأداة والجزيرة",
     "the lock screen" to "شاشة القفل",
     "notifications" to "الإشعارات",
 
@@ -294,7 +294,7 @@ internal val ARABIC: Map<String, String> = mapOf(
     "Private dates" to "التواريخ الخاصة",
     "Mark a date as private on its page. Choose where private dates are hidden." to
         "اجعل التاريخ خاصًا من صفحته. واختر الأماكن التي تُخفى منها التواريخ الخاصة.",
-    "Home screen widget" to "أداة الشاشة الرئيسية",
+    "Home screen widget and island" to "أداة الشاشة الرئيسية والجزيرة",
     "Reminders still arrive, without the title or message" to "تصل التذكيرات، لكن بدون العنوان أو الرسالة",
     "Share settings" to "مشاركة الإعدادات",
     "A file with your theme, sorting, display choices and reminder settings for new dates. It never contains your dates, PIN or security answers." to
@@ -353,6 +353,54 @@ internal val ARABIC: Map<String, String> = mapOf(
     "There is nothing to back up yet" to "لا يوجد ما يُنسخ احتياطيًا بعد",
     "That folder can\u2019t be used. Choose another one" to "لا يمكن استخدام هذا المجلد. اختر مجلدًا آخر",
     "This phone has no app for choosing a folder" to "لا يوجد في هذا الهاتف تطبيق لاختيار المجلدات",
+
+    // Navigation
+    "Back" to "رجوع",
+    "Pin" to "تثبيت",
+    "Unpin" to "إلغاء التثبيت",
+    "Overview" to "نظرة عامة",
+    "Options" to "خيارات",
+    "Appearance" to "المظهر",
+    "Theme and language" to "السمة واللغة",
+    "On for {0}" to "مفعّلة لـ {0}",
+    "Lock screen and reminders" to "شاشة القفل والتذكيرات",
+    "{0} of {1} dates chosen" to "اخترت {0} من {1} تواريخ",
+    "Security and privacy" to "الأمان والخصوصية",
+    "App lock is on" to "قفل التطبيق مفعّل",
+    "App lock is off" to "قفل التطبيق متوقف",
+    "Backup and sharing" to "النسخ الاحتياطي والمشاركة",
+    "Automatic backup is on" to "النسخ التلقائي مفعّل",
+    "Automatic backup is off" to "النسخ التلقائي متوقف",
+    "About and updates" to "حول التطبيق والتحديثات",
+
+    // Floating island
+    "Floating island" to "الجزيرة العائمة",
+    "The floating island is on" to "الجزيرة العائمة مفعّلة",
+    "Turn off" to "إيقاف",
+    "Show on the floating island" to "إظهار في الجزيرة العائمة",
+    "A counter around the front camera, over other apps. One date at a time; place and size are in Settings" to
+        "عدّاد حول الكاميرا الأمامية فوق التطبيقات الأخرى. تاريخ واحد في كل مرة، والمكان والحجم في الإعدادات",
+    "A small black island around the front camera that counts for one date. Open a date and turn on Show on the floating island." to
+        "جزيرة سوداء صغيرة حول الكاميرا الأمامية تعدّ لتاريخ واحد. افتح تاريخًا وفعّل «إظهار في الجزيرة العائمة».",
+    "Tap the island to open it, and tap again to open Since" to "اضغط على الجزيرة لتوسيعها، ثم اضغط مرة أخرى لفتح Since",
+    "Fit to my camera" to "ملاءمة الكاميرا",
+    "Wraps a camera in the middle. With a corner camera the island stays in the middle, away from the clock. Turn this off to place it by hand" to
+        "تحيط الجزيرة بالكاميرا إذا كانت في الوسط. وإذا كانت في الزاوية تبقى في الوسط بعيدًا عن الساعة. أوقفه لتحديد المكان يدويًا",
+    "Size" to "الحجم",
+    "Left and right" to "يسار ويمين",
+    "Up and down" to "أعلى وأسفل",
+    "Camera inside the island" to "مكان الكاميرا داخل الجزيرة",
+    "No camera" to "بدون كاميرا",
+    "Left" to "يسار",
+    "Middle" to "الوسط",
+    "Right" to "يمين",
+    "Space for the camera" to "مساحة الكاميرا",
+    "Android keeps taps on the status bar for itself. If tapping the island does nothing, move it lower or make it larger." to
+        "يحتفظ Android باللمسات على شريط الحالة لنفسه. إذا لم تستجب الجزيرة للضغط، فأنزلها قليلًا أو كبّرها.",
+    "The island needs that permission" to "تحتاج الجزيرة إلى هذا الإذن",
+    "Allow Since to show over other apps" to "اسمح لتطبيق Since بالظهور فوق التطبيقات الأخرى",
+    "Allow Since to show over other apps in your phone\u2019s settings" to
+        "اسمح لتطبيق Since بالظهور فوق التطبيقات الأخرى من إعدادات هاتفك",
 
     // Updates
     "Updates" to "التحديثات",
